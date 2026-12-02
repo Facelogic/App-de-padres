@@ -1,0 +1,33 @@
+/* The wireframes' palette and type, shared with Administrador and the station. */
+:root {
+  --font: 'Atkinson Hyperlegible', system-ui, sans-serif;
+
+  --text: #1f2328;
+  --text-2: #3f464e;
+  --text-3: #59616b;
+  --border: #d0d5db;
+  --strong-border: #8a929b;
+  --background: #ffffff;
+  --background-2: #f3f4f6;
+  --photo: #e3e6eb;
+  --dark: #2b2f36;
+
+  --primary: #1f5fad;
+  --primary-press: #163f73;
+  --primary-soft: #e8eff8;
+  --notice: #8a4500;
+  --notice-text: #6b3600;
+  --notice-soft: #fdf0e1;
+  --notice-border: #f0cfa4;
+  --danger: #a3261b;
+  --danger-soft: #fbeae8;
+  --success: #1d6b3c;
+  --success-soft: #e3f1e8;
+  --amber: #f59e0b;
+  --violet: #5b21b6;
+  --violet-strong: #7c3aed;
+  --violet-soft: #f5f3ff;
+
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  color-scheme: light;
+}

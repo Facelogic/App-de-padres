@@ -1,0 +1,340 @@
+.entry-start {
+  padding-top: calc(28px + env(safe-area-inset-top, 0px));
+}
+.note .link,
+.footer .small .link {
+  min-height: 32px;
+}
+.centered-text {
+  text-align: center;
+}
+.dialog {
+  width: min(440px, calc(100vw - 32px));
+  max-height: 85dvh;
+  padding: 20px;
+  border: 0;
+  border-radius: 18px;
+  color: var(--text);
+}
+.dialog[open] {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.dialog::backdrop {
+  background: rgb(20 24 28 / 0.55);
+}
+.consent dt {
+  font-weight: 700;
+}
+.consent dd {
+  margin-bottom: 10px;
+  color: var(--text-2);
+}
+.tips {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+}
+.tip {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 14px;
+  border-radius: 14px;
+  background: var(--background-2);
+}
+.tip svg {
+  color: var(--primary);
+}
+.tip p {
+  font-size: 15px;
+  color: var(--text-2);
+}
+.three {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+.pose-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 12px 4px;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  font-size: 15px;
+  text-align: center;
+}
+.pose-card svg {
+  width: 52px;
+  fill: none;
+  stroke: var(--primary);
+  stroke-width: 2.5;
+  stroke-linecap: round;
+}
+.voice {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+  border: 0;
+  background: none;
+  color: var(--text-2);
+}
+
+.camera {
+  position: relative;
+  overflow: hidden;
+  height: min(46dvh, 400px);
+  border-radius: 18px;
+  background: var(--dark);
+}
+.camera video {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  transform: scaleX(-1);
+}
+.oval {
+  position: absolute;
+  top: 8%;
+  left: 50%;
+  height: 84%;
+  translate: -50% 0;
+  aspect-ratio: 3 / 4;
+  border: 3px dashed rgb(255 255 255 / 0.75);
+  border-radius: 50%;
+  transition: border-color 150ms;
+}
+.camera.good .oval {
+  border-color: #4ade80;
+  border-style: solid;
+}
+.face-box {
+  position: absolute;
+  border: 2px solid var(--amber);
+  border-radius: 4px;
+}
+.camera.good .face-box {
+  border-color: #4ade80;
+}
+.camera-quality {
+  position: absolute;
+  left: 12px;
+  top: 12px;
+  padding: 4px 12px;
+  border-radius: 999px;
+  background: var(--amber);
+  font-size: 15px;
+  font-weight: 700;
+}
+.camera.good .camera-quality {
+  background: #4ade80;
+}
+.camera-message {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  padding: 24px;
+  background: rgb(43 47 54 / 0.92);
+  color: #fff;
+  text-align: center;
+}
+.guidance {
+  padding: 12px;
+  border-radius: 12px;
+  background: var(--notice-soft);
+  color: var(--notice-text);
+  font-weight: 700;
+  text-align: center;
+}
+.guidance.good {
+  background: var(--success-soft);
+  color: var(--success);
+}
+.pose-now {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 14px 16px;
+  border: 1.5px solid #ddd6fe;
+  border-radius: 14px;
+  background: var(--violet-soft);
+}
+.pose-now > div {
+  flex: 1;
+}
+.pose-now strong,
+.arrow {
+  color: var(--violet);
+}
+.arrow {
+  display: grid;
+}
+.arrow.left {
+  transform: scaleX(-1);
+}
+.bar {
+  height: 7px;
+  margin-top: 8px;
+  overflow: hidden;
+  border-radius: 99px;
+  background: #e4defc;
+}
+.bar span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--violet-strong);
+  transform-origin: left;
+  transition: transform 150ms var(--ease-out);
+}
+.quality {
+  flex-direction: row;
+  align-items: center;
+}
+.quality-number {
+  flex-shrink: 0;
+  display: grid;
+  place-items: center;
+  width: 60px;
+  height: 60px;
+  border-radius: 50%;
+  background: var(--amber);
+  font-size: 20px;
+  font-weight: 700;
+}
+.quality-number.good {
+  background: var(--success);
+  color: #fff;
+}
+.checks {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 0;
+  list-style: none;
+}
+.checks.two {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 4px 10px;
+  font-size: 15px;
+}
+.checks li {
+  display: flex;
+  gap: 6px;
+  align-items: flex-start;
+}
+.checks svg {
+  flex-shrink: 0;
+  margin-top: 2px;
+  color: var(--success);
+}
+.checks .ok {
+  color: var(--success);
+}
+.checks .bad {
+  color: var(--notice);
+  font-weight: 700;
+}
+.checks .waiting {
+  color: var(--text-3);
+}
+.checks .mark {
+  width: 18px;
+  text-align: center;
+}
+.shot {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  font-size: 15px;
+}
+.shot-frame {
+  position: relative;
+  overflow: hidden;
+  width: 100%;
+  aspect-ratio: 4 / 5;
+  border: 2px dashed #c4b5fd;
+  border-radius: 14px;
+  background: var(--photo);
+}
+.shot-frame.small {
+  aspect-ratio: 4 / 3.2;
+  background: var(--violet-soft);
+}
+.shot-frame.done {
+  border: 2px solid var(--success);
+}
+.shot-frame.now {
+  border: 2px solid var(--violet-strong);
+}
+.shot-frame img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  transform: scaleX(-1);
+}
+.shot-quality {
+  position: absolute;
+  right: 5px;
+  top: 5px;
+  padding: 1px 8px;
+  border-radius: 99px;
+  background: var(--success);
+  color: #fff;
+  font-size: 13px;
+  font-weight: 700;
+}
+.shot-label {
+  position: absolute;
+  inset: auto 0 0;
+  padding: 3px;
+  background: rgb(255 255 255 / 0.82);
+  font-size: 14px;
+  text-align: center;
+}
+.timeline {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 0;
+  list-style: none;
+}
+.timeline li {
+  display: flex;
+  gap: 12px;
+}
+.timeline li > svg,
+.timeline li > span {
+  box-sizing: border-box;
+  flex-shrink: 0;
+  width: 28px;
+  height: 28px;
+  padding: 3px;
+  border: 2px solid var(--strong-border);
+  border-radius: 50%;
+}
+.timeline .done > svg {
+  border-color: var(--success);
+  background: var(--success);
+  color: #fff;
+}
+.timeline .now > svg {
+  border-color: var(--primary);
+  color: var(--primary);
+}
+.timeline p {
+  font-size: 15px;
+  color: var(--text-2);
+}

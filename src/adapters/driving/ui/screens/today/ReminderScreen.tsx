@@ -1,0 +1,100 @@
+import { Link, useParams } from 'react-router';
+import { MS_PER_MINUTE, atTime, dateOf, timeOf } from '@/domain/time/time';
+import { Screen } from '../../components/Layout';
+import { Badge, CallLink, ErrorText } from '../../components/Pieces';
+import { useApp, useSession } from '../../hooks/app-context';
+import { useAction } from '../../hooks/useAction';
+import { useToday } from '../../hooks/useToday';
+import { NotFound } from './NotFound';
+
+/** 1 → "pasó 1 minuto"; 95 → "pasaron 1 h 35 min" */
+function elapsed(minutes: number): string {
+  if (minutes === 1) return 'pasó 1 minuto';
+  if (minutes < 60) return `pasaron ${String(minutes)} minutos`;
+  return `pasaron ${String(Math.floor(minutes / 60))} h ${String(minutes % 60)} min`;
+}
+
+export function ReminderScreen() {
+  const { id = '' } = useParams();
+  const { app } = useApp();
+  const { profile } = useSession();
+  const { day, failed, reload } = useToday();
+  const { busy, error, run } = useAction();
+  const reminder = day?.reminders.find((r) => r.id === id);
+  const found = day?.students.find((s) => s.student.id === reminder?.studentId);
+  if (!reminder || !found) {
+    return (
+      <NotFound title="Aviso del colegio" day={day} failed={failed} reload={() => void reload()} />
+    );
+  }
+  const { student, pickup } = found;
+  const late = Math.floor((reminder.at - atTime(reminder.at, student.exitTime)) / MS_PER_MINUTE);
+  const mine = reminder.recipients.find((r) => r.isMe);
+
+  return (
+    <Screen
+      title="Aviso del colegio"
+      subtitle={`${dateOf(reminder.at)}, ${timeOf(reminder.at)}`}
+      back="/"
+      tab="/"
+    >
+      <section className={pickup ? 'card' : 'card warn'}>
+        <Badge tone={pickup ? 'primary' : 'brown'}>{pickup ? 'Resuelto' : 'Recordatorio'}</Badge>
+        <h2 className="big-title">
+          {pickup ? `${student.firstName} ya salió` : `${student.firstName} sigue en el colegio`}
+        </h2>
+        <p>
+          {student.fullName}, {student.classroom}.{' '}
+          {pickup
+            ? `Salió a las ${timeOf(pickup.at)} con ${pickup.by}.`
+            : late > 0
+              ? `Su salida fue a las ${student.exitTime} y ya ${elapsed(late)}.`
+              : `Su salida es a las ${student.exitTime}.`}
+        </p>
+        {!pickup && <p>Está con el personal de la {profile.school.door}.</p>}
+      </section>
+      <ErrorText>{error}</ErrorText>
+      {!pickup && (
+        <>
+          <button
+            className="button primary"
+            disabled={busy || mine?.answeredAt != null}
+            onClick={() => void run(() => app.ports.family.answerReminder(id))}
+          >
+            {mine?.answeredAt != null ? 'Respondiste que ya vas' : 'Ya voy en camino'}
+          </button>
+          <Link className="button secondary" to="/codigo">
+            Generar un código para otra persona
+          </Link>
+          <CallLink school={profile.school} className="link centered" />
+        </>
+      )}
+      <section className="card">
+        <h2>Este aviso llegó a</h2>
+        {reminder.recipients.map((r) => (
+          <div key={r.name}>
+            <div className="row">
+              <span>
+                {r.isMe ? 'Tú, ' : ''}
+                {r.name} ({r.relationship})
+              </span>
+              <span>{timeOf(r.sentAt)}</span>
+            </div>
+            {r.answeredAt !== null && (
+              <p className="answered">
+                {r.isMe ? 'Respondiste' : 'Respondió'} a las {timeOf(r.answeredAt)}: «Ya voy en
+                camino»
+              </p>
+            )}
+          </div>
+        ))}
+      </section>
+      {!pickup && (
+        <p className="small">
+          Si nadie responde, el aviso se repite a las {timeOf(reminder.at + 30 * MS_PER_MINUTE)} y
+          el colegio los llamará.
+        </p>
+      )}
+    </Screen>
+  );
+}
