@@ -1,8 +1,8 @@
 /** Historial: entries and exits of the last 30 days, one student at a time (wireframe p. 19). */
-import { useCallback } from 'react';
-import { Link, useSearchParams } from 'react-router';
 import type { HistoryDay } from '@/domain/family/people';
 import { dateOf, startOfDay, timeOf, weekdayOf, type Instant } from '@/domain/time/time';
+import { useCallback } from 'react';
+import { Link, useSearchParams } from 'react-router';
 import { Screen } from '../../components/Layout';
 import { DayPlaceholder, PickupPhoto } from '../../components/Pieces';
 import { useApp, useProfile } from '../../hooks/app-context';

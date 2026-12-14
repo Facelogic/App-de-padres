@@ -2,7 +2,6 @@
  * First time: document + the code the school sent by email, then the password. The account is
  * created and the parent enters with it at once.
  */
-import { useState, type FormEvent } from 'react';
 import type { Invitation } from '@/application/ports';
 import {
   formatCode,
@@ -12,6 +11,7 @@ import {
   normalizeDocument,
   passwordProblem,
 } from '@/domain/security/credentials';
+import { useState, type FormEvent } from 'react';
 import { PasswordField, TextField } from '../../components/Fields';
 import { ShieldIcon } from '../../components/Icons';
 import { Logo } from '../../components/Layout';
