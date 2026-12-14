@@ -1,6 +1,6 @@
 /** Ver lo que guarda el colegio, and how to correct it (Ley 29733). */
-import { Link } from 'react-router';
 import { dateOf } from '@/domain/time/time';
+import { Link } from 'react-router';
 import { Screen } from '../../components/Layout';
 import { CallLink } from '../../components/Pieces';
 import { useProfile } from '../../hooks/app-context';

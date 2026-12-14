@@ -1,8 +1,8 @@
 /** Editar mis datos: name, email (also the sign-in) and phone. The document, only the school. */
-import { useState, type FormEvent } from 'react';
-import { useNavigate } from 'react-router';
 import type { DetailsError } from '@/application/ports';
 import { isWellFormedEmail } from '@/domain/security/credentials';
+import { useState, type FormEvent } from 'react';
+import { useNavigate } from 'react-router';
 import { TextField } from '../../components/Fields';
 import { Screen } from '../../components/Layout';
 import { ErrorText } from '../../components/Pieces';
