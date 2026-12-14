@@ -1,23 +1,23 @@
 /** The demo's remote control: makes the school's events happen. */
 import { useState } from 'react';
 import type { DemoControls } from '@/adapters/driven/demo/demo-backend';
-import { useApp, useAppState } from '../hooks/app-context';
+import { useAppState } from '../hooks/app-context';
 
 export function DemoPanel({ demo }: { readonly demo: DemoControls }) {
-  const { app } = useApp();
-  const { session, step } = useAppState();
+  const { profile, step } = useAppState();
   const [open, setOpen] = useState(false);
   const [delayed, setDelayed] = useState(false);
 
   const act = (action: () => void) => () => {
     demo.setDelay(delayed ? 10 : 0);
     action();
-    void app.refresh();
     setOpen(false);
   };
   const reset = () => {
     demo.reset();
     localStorage.removeItem('parents.device');
+    localStorage.removeItem('parents.answers');
+    localStorage.removeItem('parents.codes');
     window.location.assign('/');
   };
 
@@ -43,13 +43,13 @@ export function DemoPanel({ demo }: { readonly demo: DemoControls }) {
             Cerrar
           </button>
         </div>
-        {!session && (
+        {!profile && (
           <ul className="demo-data">
-            <li>Carlos: DNI 41528736, código 482915</li>
-            <li>Ana (rostro ya activo): DNI 40873315, código 730264</li>
+            <li>Carlos: documento 41528736, código K7M2-QX9P (carlos.rojas@correo.com)</li>
+            <li>Ana, con rostro: documento 40873315, código P4WN-8RT2 (ana.rojas@correo.com)</li>
           </ul>
         )}
-        {session && step === 'HOME' && (
+        {profile && step === 'HOME' && (
           <>
             <label className="check">
               <input
@@ -62,14 +62,18 @@ export function DemoPanel({ demo }: { readonly demo: DemoControls }) {
             <div className="demo-grid">
               <button onClick={act(() => demo.exit('sofia', 'FACE'))}>Sofía sale con Ana</button>
               <button onClick={act(() => demo.exit('sofia', 'CODE'))}>Sofía sale con código</button>
-              <button onClick={act(() => demo.exit('lucas', 'DNI'))}>Lucas sale con DNI</button>
-              <button onClick={act(() => demo.enter('lucas'))}>Lucas entra</button>
-              <button onClick={act(() => demo.enter('sofia'))}>Sofía entra</button>
+              <button onClick={act(() => demo.exit('lucas', 'DOCUMENT'))}>
+                Lucas sale con DNI
+              </button>
+              <button onClick={act(() => demo.arrive('lucas'))}>Lucas entra</button>
+              <button onClick={act(() => demo.arrive('sofia'))}>Sofía entra</button>
               <button onClick={act(() => demo.attempt('sofia'))}>Intento no autorizado</button>
               <button onClick={act(() => demo.remind('sofia'))}>Sofía sin recoger</button>
-              <button onClick={act(() => demo.resolveFace(true))}>Aprobar mi rostro</button>
-              <button onClick={act(() => demo.resolveFace(false))}>Rechazar mi rostro</button>
             </div>
+            <p className="small">
+              «Sale con código» usa el último código que generaste. El intento no autorizado, el
+              recordatorio, los mensajes y el historial todavía no existen en el backend.
+            </p>
           </>
         )}
         <button className="link danger" onClick={reset}>

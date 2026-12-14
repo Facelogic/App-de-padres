@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { FrameReport } from '@/application/face/face-registration';
-import type { PosePhotos } from '@/application/ports';
 import {
   NO_PROGRESS,
   discardPose,
@@ -9,6 +8,10 @@ import {
   type CaptureProgress,
 } from '@/domain/face/face-capture';
 import type { CaptureSettings, FacePose } from '@/domain/face/face-capture-model';
+
+/** Photos of each pose, only to show them on this screen: they never leave the phone. */
+type PosePhotos = Readonly<Partial<Record<FacePose, string>>>;
+import { CaptureRulesUnavailableError } from '@/application/shared/errors';
 import { useApp } from '../../hooks/app-context';
 import { useCamera } from '../../hooks/useCamera';
 
@@ -122,10 +125,12 @@ export function useFaceCapture() {
       if (loop.current !== id) return;
       rules.current = prepared;
       setSettings(prepared);
-    } catch {
+    } catch (e) {
       if (loop.current !== id) return;
       setFailure(
-        'No se pudo iniciar el reconocimiento en este celular. Revisa tu internet y vuelve a intentarlo.',
+        e instanceof CaptureRulesUnavailableError
+          ? 'Todavía no se puede registrar el rostro desde la app. Hazlo en la secretaría del colegio.'
+          : 'No se pudo iniciar el reconocimiento en este celular. Revisa tu internet y vuelve a intentarlo.',
       );
       finish('idle');
       return;

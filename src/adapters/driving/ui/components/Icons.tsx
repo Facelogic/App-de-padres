@@ -82,3 +82,15 @@ export const SpeakerIcon = icon(
 );
 export const MuteIcon = icon(<path d="M4 10v4h3l5 4V6l-5 4H4Zm12 0 5 5m0-5-5 5" />);
 export const ArrowIcon = icon(<path d="M4 12h16m-6-6 6 6-6 6" />);
+export const EyeIcon = icon(
+  <>
+    <path d="M2 12s3.500-7 10-7 10 7 10 7-3.500 7-10 7S2 12 2 12Z" />
+    <circle cx="12" cy="12" r="3" />
+  </>,
+);
+export const EyeOffIcon = icon(
+  <>
+    <path d="M10.700 5.100A9.800 9.800 0 0 1 12 5c6.500 0 10 7 10 7a17.600 17.600 0 0 1-2.200 3.100M6.600 6.600C3.700 8.500 2 12 2 12s3.500 7 10 7a9.700 9.700 0 0 0 5.400-1.600" />
+    <path d="M9.900 9.900a3 3 0 0 0 4.200 4.200M2 2l20 20" />
+  </>,
+);

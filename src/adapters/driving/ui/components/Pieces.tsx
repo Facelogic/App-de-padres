@@ -9,38 +9,39 @@ export const Avatar = ({ name }: { readonly name: string }) => (
   </span>
 );
 
-export function Badge({
-  tone,
-  children,
-}: {
-  readonly tone: 'primary' | 'outline' | 'success' | 'notice' | 'danger' | 'gray' | 'brown';
-  readonly children: ReactNode;
-}) {
+type Tone = 'primary' | 'outline' | 'success' | 'notice' | 'danger' | 'gray' | 'brown';
+
+export function Badge({ tone, children }: { readonly tone: Tone; readonly children: ReactNode }) {
   return <span className={`badge ${tone}`}>{children}</span>;
 }
 
-/** The demo has no photos: a drawing where the camera's photo goes. */
-export function SamplePhoto({
+/** The pickup's photo, or why there is none. */
+export function PickupPhoto({
+  url,
   label,
   large = false,
 }: {
+  readonly url: string | null;
   readonly label: string;
   readonly large?: boolean;
 }) {
+  const className = large ? 'photo large' : 'photo';
+  if (!url) {
+    return (
+      <div className={`${className} empty`}>
+        <span>Sin foto: el colegio no la comparte o ya venció.</span>
+      </div>
+    );
+  }
   return (
-    <div className={large ? 'photo large' : 'photo'} role="img" aria-label={label}>
-      <svg viewBox="0 0 120 80" aria-hidden="true">
-        <circle cx="50" cy="24" r="11" />
-        <path d="M30 80V56c0-11 9-18 20-18s20 7 20 18v24Z" />
-        <circle cx="80" cy="44" r="8" />
-        <path d="M66 80V68c0-8 6-13 14-13s14 5 14 13v12Z" />
-      </svg>
-      <span>Foto de muestra</span>
+    <div className={className}>
+      <img src={url} alt={label} />
     </div>
   );
 }
 
-export const CallLink = ({
+/** "Llamar al colegio", when the school's phone is known. */
+export function CallLink({
   school,
   className,
   label = 'Llamar al colegio',
@@ -48,12 +49,15 @@ export const CallLink = ({
   readonly school: School;
   readonly className: string;
   readonly label?: string;
-}) => (
-  <a className={className} href={`tel:${school.phone}`}>
-    <PhoneIcon size={20} />
-    <span>{label}</span>
-  </a>
-);
+}) {
+  if (!school.phone) return null;
+  return (
+    <a className={className} href={`tel:${school.phone}`}>
+      <PhoneIcon size={20} />
+      <span>{label}</span>
+    </a>
+  );
+}
 
 export const ErrorText = ({ children }: { readonly children: ReactNode }) =>
   children ? (

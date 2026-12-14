@@ -8,13 +8,8 @@ export const POSE_LABEL: Readonly<Record<FacePose, string>> = {
 };
 
 export const FACE_LABEL: Readonly<
-  Record<
-    FaceStatus,
-    { readonly text: string; readonly tone: 'success' | 'notice' | 'danger' | 'gray' }
-  >
+  Record<FaceStatus, { readonly text: string; readonly tone: 'success' | 'gray' }>
 > = {
   NOT_REGISTERED: { text: 'Sin registrar', tone: 'gray' },
-  IN_REVIEW: { text: 'En revisión', tone: 'notice' },
   ACTIVE: { text: 'Activo', tone: 'success' },
-  REJECTED: { text: 'Rechazado', tone: 'danger' },
 };

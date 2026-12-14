@@ -5,25 +5,36 @@ import {
   type DeviceProgress,
   type Step,
 } from '@/domain/onboarding/onboarding';
+import type { Profile } from '@/domain/family/family';
 import { faceRegistration } from './face/face-registration';
 import type {
+  AccountError,
   AccountGateway,
   Clock,
+  CodesGateway,
   DeviceStore,
-  EntryError,
   FaceEngine,
   FaceGateway,
   FamilyGateway,
+  HistoryGateway,
   Installer,
+  Invitation,
+  MessagesGateway,
   Notifier,
-  SessionInfo,
+  PeopleGateway,
+  PersonalDetails,
+  SignInError,
 } from './ports';
-import type { Result } from './shared/result';
+import { SessionExpiredError } from './shared/errors';
 
 export interface Ports {
   readonly account: AccountGateway;
   readonly family: FamilyGateway;
   readonly faces: FaceGateway;
+  readonly people: PeopleGateway;
+  readonly codes: CodesGateway;
+  readonly messages: MessagesGateway;
+  readonly history: HistoryGateway;
   readonly engine: FaceEngine;
   readonly notifier: Notifier;
   readonly installer: Installer;
@@ -34,90 +45,95 @@ export interface Ports {
 export interface AppState {
   readonly loading: boolean;
   readonly failed: boolean;
-  readonly session: SessionInfo | null;
+  readonly profile: Profile | null;
   readonly step: Step;
 }
 
 export function createParentsApp(ports: Ports) {
   const { account, device, installer } = ports;
-  let state: AppState = { loading: true, failed: false, session: null, step: 'INVITATION' };
+  let state: AppState = { loading: true, failed: false, profile: null, step: 'INVITATION' };
+  let signInAsked = false;
   const listeners = new Set<() => void>();
 
-  const progressOf = (s: SessionInfo | null) =>
-    s ? device.progress(s.profile.guardianId) : NO_DEVICE_PROGRESS;
+  const progressOf = (p: Profile | null) =>
+    p ? device.progress(p.guardianId) : NO_DEVICE_PROGRESS;
 
-  function set(session: SessionInfo | null, failed = false) {
+  function set(profile: Profile | null, failed = false) {
     const step = nextStep({
-      platform: installer.platform,
       standalone: installer.isStandalone(),
-      browserAccepted: device.browserAccepted(),
-      knownDevice: device.lastDni() !== null,
-      session,
-      progress: progressOf(session),
+      signInFirst: signInAsked || device.lastEmail() !== null,
+      profile,
+      progress: progressOf(profile),
     });
-    state = { loading: false, failed, session, step };
+    state = { loading: false, failed, profile, step };
     listeners.forEach((listener) => listener());
   }
 
   async function refresh() {
     try {
       set(await account.current());
-    } catch {
-      set(state.session, true);
+    } catch (e) {
+      if (e instanceof SessionExpiredError) set(null);
+      else set(state.profile, true);
     }
   }
 
-  async function enter(attempt: Promise<Result<SessionInfo, EntryError>>) {
-    const result = await attempt;
+  async function signIn(email: string, password: string): Promise<SignInError | null> {
+    const result = await account.signIn(email.trim(), password);
     if (!result.ok) return result.error;
-    device.rememberDni(result.value.profile.dni);
+    device.rememberEmail(result.value.email);
     set(result.value);
     return null;
   }
 
   installer.subscribe(() => {
-    if (!state.loading) set(state.session);
+    if (!state.loading) set(state.profile);
   });
 
   return {
     ports,
-    face: faceRegistration(ports.engine, ports.faces, ports.clock),
+    face: faceRegistration(ports.engine, ports.faces, account),
     getState: () => state,
     subscribe(listener: () => void) {
       listeners.add(listener);
       return () => void listeners.delete(listener);
     },
     refresh,
-    redeemInvitation: (dni: string, code: string) => enter(account.redeemInvitation(dni, code)),
-    signIn: (dni: string, pin: string) => enter(account.signIn(dni, pin)),
-    async createPin(pin: string) {
-      await account.createPin(pin);
-      await refresh();
+    validateInvitation: (document: string, code: string) =>
+      account.validateInvitation(document, code),
+    /** Creates the account and enters with it at once. */
+    async createAccount(invitation: Invitation, password: string): Promise<AccountError | null> {
+      const created = await account.createAccount(invitation, password);
+      if (!created.ok) return created.error;
+      const failure = await signIn(invitation.email, password);
+      return failure ? 'WRONG' : null;
     },
+    signIn,
     async signOut() {
       await account.signOut();
       set(null);
     },
-    /** The invitation is used instead of the PIN, or another person uses this phone. */
-    forgetDevice() {
-      device.rememberDni(null);
-      set(null);
+    /** Changing the email changes the sign-in too: this device remembers the new one. */
+    async updateDetails(details: PersonalDetails) {
+      const result = await account.updateDetails(details);
+      if (result.ok) {
+        device.rememberEmail(result.value.email);
+        set(result.value);
+      }
+      return result;
     },
-    /** The parent already has a PIN: another phone, or the app just installed on iPhone. */
-    usePin(dni: string) {
-      device.rememberDni(dni);
+    /** "Ya tengo cuenta" / "Tengo un código". */
+    showSignIn(show: boolean) {
+      signInAsked = show;
+      if (!show) device.rememberEmail(null);
       set(null);
-    },
-    acceptBrowser() {
-      device.acceptBrowser();
-      set(state.session);
     },
     /** A step of the first entry was done or skipped on this device. */
     answer(change: Partial<DeviceProgress>) {
-      const { session } = state;
-      if (!session) return;
-      device.saveProgress(session.profile.guardianId, { ...progressOf(session), ...change });
-      set(session);
+      const { profile } = state;
+      if (!profile) return;
+      device.saveProgress(profile.guardianId, { ...progressOf(profile), ...change });
+      set(profile);
     },
   };
 }

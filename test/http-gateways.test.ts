@@ -1,0 +1,487 @@
+import { describe, expect, it } from 'vitest';
+import { fetchApiClient } from '@/adapters/driven/http/api-client';
+import { httpGateways } from '@/adapters/driven/http/http-gateways';
+import { CaptureRulesUnavailableError } from '@/application/shared/errors';
+import { memoryStorage } from './helpers';
+
+interface Call {
+  readonly method: string;
+  readonly url: string;
+  readonly body: unknown;
+  readonly credentials: RequestCredentials | undefined;
+}
+
+type Route = readonly [status: number, body: unknown];
+
+/** A fake API: "METHOD /path" → [status, body]. Everything sent is kept in `calls`. */
+function fakeApi(routes: Readonly<Record<string, Route>>) {
+  const calls: Call[] = [];
+  const fetchFn = (async (input: string, init?: RequestInit) => {
+    const url = String(input).replace('https://api.test/api', '');
+    const method = init?.method ?? 'GET';
+    calls.push({
+      method,
+      url,
+      body: init?.body ? JSON.parse(String(init.body)) : undefined,
+      credentials: init?.credentials,
+    });
+    const [status, body] = routes[`${method} ${url}`] ?? [404, { error: 'No existe' }];
+    return new Response(JSON.stringify(body), { status });
+  }) as typeof fetch;
+  const gateways = httpGateways(fetchApiClient('https://api.test/api', fetchFn), memoryStorage());
+  return { calls, ...gateways };
+}
+
+const ok = (data: unknown): Route => [200, { status: true, data }];
+const P = '/guardian-portal';
+
+const ME = {
+  guardianId: 'g1',
+  userId: 'u1',
+  name: 'María Torres Díaz',
+  email: 'maria.torres@correo.com',
+  phone: '+51987654321',
+  documentTypeId: 't1',
+  documentType: 'DNI',
+  document: '45678912',
+  school: { id: 's1', name: 'Colegio San Martín' },
+  receivesPhotos: true,
+  imageUseAuthorized: false,
+  biometricConsent: true,
+  biometricConsentAt: '2026-12-11T15:30:00.000Z',
+  hasFaceEnrollment: false,
+  appStatus: 'INSTALLED',
+};
+const STUDENTS = [
+  {
+    studentId: 'st1',
+    firstName: 'Lucía',
+    lastName: 'Torres Ramos',
+    type: 'TUTOR',
+    relationship: 'Madre',
+    canManage: true,
+  },
+];
+const STATUS = {
+  student: { id: 'st1', firstName: 'Lucía', lastName: 'Torres Ramos', grade: '3°', section: 'A' },
+  date: '2026-12-11',
+  entryTime: '07:45',
+  exitTime: '13:30',
+  arrivalTime: '07:38',
+  status: 'PICKED_UP',
+  statusLabel: 'Recogido',
+  pickupPersons: [
+    {
+      guardianId: 'g1',
+      name: 'María Torres Díaz',
+      relationship: 'Madre',
+      type: 'TUTOR',
+      hasFaceEnrollment: true,
+    },
+    {
+      guardianId: 'g2',
+      name: 'Jorge Ramírez Soto',
+      relationship: 'Tío',
+      type: 'AUTHORIZED',
+      hasFaceEnrollment: false,
+    },
+  ],
+  pickup: {
+    pickupId: 'p1',
+    pickedUpBy: 'Jorge Ramírez Soto',
+    guardianId: 'g2',
+    relationship: 'Tío',
+    occurredAt: '2026-12-11T18:42:00.000Z',
+    time: '13:42',
+    photoUrl: 'https://fotos.test/p1.jpg',
+  },
+};
+const DETAIL = {
+  pickupId: 'p1',
+  code: 'RET-20261211-000042',
+  pickedUpBy: 'Jorge Ramírez Soto',
+  guardianId: 'g2',
+  relationship: 'Tío',
+  occurredAt: '2026-12-11T18:42:00.000Z',
+  time: '13:42',
+  method: 'NATIONAL_ID',
+  validation: 'MANUAL',
+  validationLabel: 'Manual',
+  station: { id: 'e1', name: 'Puerta principal', code: 'EST-01' },
+  school: 'Colegio San Martín',
+};
+
+describe('account', () => {
+  it('validates the invitation and turns 400 and 410 into reasons', async () => {
+    const api = fakeApi({
+      [`POST ${P}/invitation/validate`]: ok({
+        name: 'María Torres Díaz',
+        email: 'maria.torres@correo.com',
+        documentType: 'DNI',
+        document: '45678912',
+        school: 'Colegio San Martín',
+        expiresAt: '2026-12-14T15:30:00.000Z',
+      }),
+    });
+    const result = await api.account.validateInvitation('45678912', 'K7M2QX9P');
+    expect(result.ok && result.value.email).toBe('maria.torres@correo.com');
+    expect(api.calls[0]).toMatchObject({
+      body: { document: '45678912', code: 'K7M2QX9P' },
+      credentials: 'include',
+    });
+
+    const wrong = fakeApi({
+      [`POST ${P}/invitation/validate`]: [400, { error: 'Código incorrecto' }],
+    });
+    expect(await wrong.account.validateInvitation('1', 'X')).toEqual({ ok: false, error: 'WRONG' });
+    const gone = fakeApi({ [`POST ${P}/invitation/validate`]: [410, { error: 'Expiró' }] });
+    expect(await gone.account.validateInvitation('1', 'X')).toEqual({
+      ok: false,
+      error: 'EXPIRED',
+    });
+  });
+
+  it('creates the account with the confirmation the backend asks for', async () => {
+    const api = fakeApi({
+      [`POST ${P}/account`]: [201, { status: true, data: { email: 'm@c.com' } }],
+    });
+    const invitation = {
+      document: '45678912',
+      code: 'K7M2QX9P',
+      name: '',
+      email: '',
+      school: '',
+      expiresAt: 0,
+    };
+    expect(await api.account.createAccount(invitation, 'unaClaveSegura')).toEqual({
+      ok: true,
+      value: null,
+    });
+    expect(api.calls[0]?.body).toEqual({
+      document: '45678912',
+      code: 'K7M2QX9P',
+      password: 'unaClaveSegura',
+      confirmPassword: 'unaClaveSegura',
+    });
+    const taken = fakeApi({ [`POST ${P}/account`]: [409, { error: 'Ya existe' }] });
+    expect(await taken.account.createAccount(invitation, 'unaClaveSegura')).toEqual({
+      ok: false,
+      error: 'EXISTS',
+    });
+  });
+
+  it('signs in and reads the profile; 401, 403 and 423 are reasons', async () => {
+    const api = fakeApi({
+      [`POST ${P}/login`]: ok({ expiresAt: '', user: {} }),
+      [`GET ${P}/me`]: ok(ME),
+      [`GET ${P}/students`]: ok(STUDENTS),
+    });
+    const result = await api.account.signIn('maria.torres@correo.com', 'unaClaveSegura');
+    expect(result.ok && result.value).toMatchObject({
+      firstName: 'María',
+      face: { status: 'NOT_REGISTERED' },
+      children: [{ id: 'st1', firstName: 'Lucía', relationship: 'Madre', canManage: true }],
+    });
+    for (const [status, reason] of [
+      [401, 'WRONG'],
+      [403, 'NOT_ALLOWED'],
+      [423, 'LOCKED'],
+    ] as const) {
+      const failing = fakeApi({ [`POST ${P}/login`]: [status, { error: '…' }] });
+      expect(await failing.account.signIn('a@b.com', 'x')).toEqual({ ok: false, error: reason });
+    }
+  });
+
+  it('has no session when /me answers 401', async () => {
+    const api = fakeApi({
+      [`GET ${P}/me`]: [401, { error: 'No autenticado' }],
+      [`GET ${P}/students`]: [401, {}],
+    });
+    expect(await api.account.current()).toBeNull();
+  });
+
+  it('sends only the consents that change', async () => {
+    const api = fakeApi({ [`PUT ${P}/me`]: ok(ME), [`GET ${P}/students`]: ok(STUDENTS) });
+    await api.account.updateConsents({ biometric: false });
+    expect(api.calls[0]).toMatchObject({ method: 'PUT', body: { biometricConsent: false } });
+  });
+});
+
+describe('the day', () => {
+  it('reads each student status and the pickup detail', async () => {
+    const api = fakeApi({
+      [`GET ${P}/me`]: ok(ME),
+      [`GET ${P}/students`]: ok(STUDENTS),
+      [`GET ${P}/students/st1/status`]: ok(STATUS),
+      [`GET ${P}/students/st1/status/detail`]: ok(DETAIL),
+    });
+    const [day] = (await api.family.today()).students;
+    expect(day).toMatchObject({
+      state: 'PICKED_UP',
+      arrivalTime: '07:38',
+      exitTime: '13:30',
+      student: { classroom: '3° A' },
+      allowed: ['tú', 'Jorge Ramírez Soto (Tío)'],
+      pickup: {
+        id: 'p1',
+        by: 'Jorge Ramírez Soto',
+        method: 'DOCUMENT',
+        place: 'Puerta principal',
+        photoUrl: 'https://fotos.test/p1.jpg',
+        at: Date.parse('2026-12-11T18:42:00.000Z'),
+      },
+    });
+  });
+
+  it('rectifies a pickup and remembers the answer', async () => {
+    const routes = {
+      [`GET ${P}/me`]: ok(ME),
+      [`GET ${P}/students`]: ok(STUDENTS),
+      [`GET ${P}/students/st1/status`]: ok(STATUS),
+      [`GET ${P}/students/st1/status/detail`]: ok(DETAIL),
+      [`POST ${P}/students/st1/pickups/p1/rectify`]: ok({
+        pickupId: 'p1',
+        authorized: false,
+        alertId: 'a1',
+      }),
+    };
+    const api = fakeApi(routes);
+    const pickup = (await api.family.today()).students[0]?.pickup;
+    if (!pickup) throw new Error('no pickup');
+    await api.family.rectify(pickup, false);
+    expect(api.calls.at(-1)?.body).toEqual({
+      authorized: false,
+      note: 'No reconozco a esta persona',
+    });
+    expect((await api.family.today()).students[0]?.pickup?.answer).toBe('NOT_RECOGNIZED');
+  });
+});
+
+describe('the face', () => {
+  it('builds the capture rules from the face parameters, or says they are not available', async () => {
+    const api = fakeApi({
+      'GET /face-parameters': ok({
+        version: 7,
+        enrollHeadOn: 9,
+        enrollMinimalLateral: 14,
+        enrollMaximumLateral: 33,
+        recongnitionMinimumAntiFraudStaff: 0.4,
+      }),
+    });
+    expect(await api.faces.captureSettings()).toMatchObject({
+      parametersVersion: 7,
+      frontalUpToDegrees: 9,
+      minRotationDegrees: 14,
+      maxRotationDegrees: 33,
+      minReal: 0.4,
+    });
+    const denied = fakeApi({ 'GET /face-parameters': [403, { error: 'Sin permiso' }] });
+    await expect(denied.faces.captureSettings()).rejects.toBeInstanceOf(
+      CaptureRulesUnavailableError,
+    );
+  });
+
+  it('sends the poses without a person, to /me/enrollment', async () => {
+    const api = fakeApi({
+      [`PUT ${P}/me/enrollment`]: [201, { status: true, data: { id: 'e1', created: true } }],
+    });
+    const quality = {
+      detectionScore: 0.9,
+      yaw: 2,
+      faceWidth: 0.4,
+      brightness: 120,
+      real: 0.9,
+      live: 0.9,
+    };
+    await api.faces.submit({
+      engine: { name: 'human', version: '3.3.6' },
+      parametersVersion: 7,
+      poses: [{ pose: 'FRONT', descriptor: [0.1, 0.2], quality }],
+    });
+    expect(api.calls[0]).toMatchObject({
+      method: 'PUT',
+      url: `${P}/me/enrollment`,
+      body: {
+        consent: true,
+        parametersVersion: 7,
+        poses: [{ pose: 'FRONT', descriptor: [0.1, 0.2] }],
+      },
+    });
+    expect(api.calls[0]?.body).not.toHaveProperty('person');
+  });
+});
+
+describe('phase 2 routes', () => {
+  it('are ready: people who pick up and temporary codes', async () => {
+    const api = fakeApi({
+      [`POST ${P}/students/st1/guardians`]: [
+        201,
+        { status: true, data: { id: 'g9', invitationSent: true } },
+      ],
+      [`DELETE ${P}/students/st1/guardians/g9`]: ok(null),
+      [`POST ${P}/students/st1/pickup-codes`]: [
+        201,
+        {
+          status: true,
+          data: {
+            id: 'c1',
+            code: 'K7M2QX9P',
+            recipientName: 'Rosa',
+            recipientDocument: '43218765',
+            expiresAt: '',
+          },
+        },
+      ],
+    });
+    expect(
+      await api.api.addGuardian('st1', {
+        name: 'Jorge',
+        documentTypeId: 't1',
+        document: '41234567',
+        email: 'j@c.com',
+        relationship: 'Tío',
+      }),
+    ).toEqual({ id: 'g9', invitationSent: true });
+    await api.api.removeGuardian('st1', 'g9');
+    const code = await api.api.createPickupCode('st1', {
+      recipientName: 'Rosa',
+      recipientDocumentTypeId: 't1',
+      recipientDocument: '43218765',
+    });
+    expect(code.code).toBe('K7M2QX9P');
+  });
+});
+
+describe('phase 2 screens', () => {
+  const GUARDIANS = [
+    {
+      id: 'g1',
+      type: 'TUTOR',
+      name: 'María Torres Díaz',
+      document: '45678912',
+      email: 'm@c.com',
+      phone: null,
+      relationship: 'Madre',
+      canPickUp: true,
+      validUntil: null,
+      expired: false,
+      hasAccount: true,
+    },
+    {
+      id: 'g2',
+      type: 'AUTHORIZED',
+      name: 'Jorge Ramírez Soto',
+      document: '41234567',
+      email: null,
+      phone: null,
+      relationship: 'Tío',
+      canPickUp: true,
+      validUntil: '2026-12-31T00:00:00.000Z',
+      expired: false,
+      hasAccount: false,
+    },
+  ];
+
+  it('lists who picks up, with their face from the status', async () => {
+    const api = fakeApi({
+      [`GET ${P}/me`]: ok(ME),
+      [`GET ${P}/students/st1/guardians`]: ok(GUARDIANS),
+      [`GET ${P}/students/st1/status`]: ok(STATUS),
+    });
+    const [me, jorge] = await api.people.list(['st1']);
+    expect(me).toMatchObject({ isMe: true, type: 'TUTOR', hasFace: true });
+    expect(jorge).toMatchObject({ type: 'AUTHORIZED', validUntil: '2026-12-31', hasFace: false });
+  });
+
+  it('adds a person and says whether the invitation was sent', async () => {
+    const person = {
+      name: ' Jorge ',
+      documentTypeId: 't1',
+      document: '41234567',
+      email: 'j@c.com',
+      phone: null,
+      relationship: 'Tío',
+      validUntil: null,
+    };
+    const sent = fakeApi({
+      [`POST ${P}/students/st1/guardians`]: [
+        201,
+        { status: true, data: { id: 'g9', invitationSent: null } },
+      ],
+    });
+    expect(await sent.people.add('st1', person)).toEqual({ ok: true, value: 'NOT_NEEDED' });
+    expect(sent.calls[0]?.body).toEqual({
+      name: 'Jorge',
+      documentTypeId: 't1',
+      document: '41234567',
+      email: 'j@c.com',
+      relationship: 'Tío',
+    });
+    const taken = fakeApi({ [`POST ${P}/students/st1/guardians`]: [409, { error: 'Ya existe' }] });
+    expect(await taken.people.add('st1', person)).toEqual({ ok: false, error: 'EXISTS' });
+  });
+
+  it('remembers the codes it made until they expire, and forgets them on sign-out', async () => {
+    const api = fakeApi({
+      [`POST ${P}/students/st1/pickup-codes`]: [
+        201,
+        {
+          status: true,
+          data: {
+            id: 'c1',
+            code: 'K7M2QX9P',
+            recipientName: 'Rosa',
+            recipientDocument: '43218765',
+            expiresAt: '2999-01-01T00:00:00.000Z',
+          },
+        },
+      ],
+      [`POST ${P}/logout`]: ok(null),
+    });
+    const dni = { id: 't1', name: 'DNI', length: 8 };
+    const made = await api.codes.create('st1', {
+      name: 'Rosa',
+      documentType: dni,
+      document: '43218765',
+    });
+    expect(made.ok && made.value.code).toBe('K7M2QX9P');
+    expect(api.calls[0]?.body).toEqual({
+      recipientName: 'Rosa',
+      recipientDocumentTypeId: 't1',
+      recipientDocument: '43218765',
+    });
+    expect(await api.codes.mine()).toHaveLength(1);
+    await api.account.signOut();
+    expect(await api.codes.mine()).toHaveLength(0);
+    for (const [status, reason] of [
+      [403, 'NOT_ALLOWED'],
+      [409, 'LIMIT'],
+    ] as const) {
+      const refused = fakeApi({
+        [`POST ${P}/students/st1/pickup-codes`]: [status, { error: '…' }],
+      });
+      expect(
+        await refused.codes.create('st1', {
+          name: 'Rosa',
+          documentType: dni,
+          document: '43218765',
+        }),
+      ).toEqual({ ok: false, error: reason });
+    }
+  });
+
+  it('updates the details; 409 is an email of another account', async () => {
+    const api = fakeApi({ [`PUT ${P}/me`]: [409, { error: 'Correo en uso' }] });
+    expect(await api.account.updateDetails({ name: 'María', email: 'x@c.com', phone: '' })).toEqual(
+      { ok: false, error: 'EMAIL_TAKEN' },
+    );
+    expect(api.calls[0]?.body).toEqual({ name: 'María', email: 'x@c.com', phone: null });
+  });
+
+  it('has no messages nor history yet', async () => {
+    const api = fakeApi({});
+    expect(await api.messages.list()).toBeNull();
+    expect(await api.history.days('st1')).toBeNull();
+    expect(api.calls).toHaveLength(0);
+  });
+});

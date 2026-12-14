@@ -1,19 +1,17 @@
 import { useState } from 'react';
-import type { SessionInfo } from '@/application/ports';
-import { listOf } from '@/domain/family/family';
+import { listOf, type Profile } from '@/domain/family/family';
 import { BellIcon, WarningIcon } from '../../components/Icons';
 import { EntryScreen, Logo } from '../../components/Layout';
 import { useApp } from '../../hooks/app-context';
 import { useAction } from '../../hooks/useAction';
 import { useStepLabel } from './useStepLabel';
 
-export function NoticesScreen({ session }: { readonly session: SessionInfo }) {
+export function NoticesScreen({ profile }: { readonly profile: Profile }) {
   const { app } = useApp();
   const { notifier, installer } = app.ports;
   const { busy, run } = useAction();
-  const step = useStepLabel('NOTICES', session);
+  const step = useStepLabel('NOTICES', profile);
   const [permission, setPermission] = useState(() => notifier.permission());
-  const { profile } = session;
   const blocked = permission === 'denied' || permission === 'unsupported';
   const done = () => app.answer({ noticesAnswered: true });
 
@@ -60,7 +58,7 @@ export function NoticesScreen({ session }: { readonly session: SessionInfo }) {
           <p>
             <strong>Lucas salió del colegio</strong>
           </p>
-          <p className="small">13:34. Lo recogió Ana Rojas (mamá). Toca para ver la foto.</p>
+          <p className="small">13:34. Recogido por Ana Rojas (Madre). Toca para ver la foto.</p>
         </div>
       </div>
       {!blocked && (
@@ -83,7 +81,7 @@ export function NoticesScreen({ session }: { readonly session: SessionInfo }) {
               ? installer.platform === 'ios'
                 ? 'En iPhone los avisos solo funcionan al abrir la app desde su ícono (iOS 16.4 o superior).'
                 : 'Este navegador no permite avisos.'
-              : 'Sin los avisos activos no te llegará la salida al momento. El colegio verá en su panel que no los activaste.'}
+              : 'Sin los avisos activos no te llegará la salida al momento.'}
         </p>
       </div>
     </EntryScreen>

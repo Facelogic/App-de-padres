@@ -5,7 +5,6 @@ import {
   listOf,
   pendingAttempts,
   pendingReminders,
-  stateOf,
   type FamilyDay,
   type Profile,
   type StudentDay,
@@ -13,10 +12,10 @@ import {
 import { dateOf, timeOf, weekdayOf } from '@/domain/time/time';
 import { NextIcon } from '../../components/Icons';
 import { Screen } from '../../components/Layout';
-import { Avatar, Badge, DayPlaceholder, SamplePhoto } from '../../components/Pieces';
-import { useApp, useSession } from '../../hooks/app-context';
+import { Avatar, Badge, DayPlaceholder, PickupPhoto } from '../../components/Pieces';
+import { useApp, useProfile } from '../../hooks/app-context';
 import { useToday } from '../../hooks/useToday';
-import { METHOD_SHORT, collector, pronoun } from './pickup-text';
+import { METHOD_SHORT, collector } from './pickup-text';
 
 function useNow() {
   const { clock } = useApp().app.ports;
@@ -54,7 +53,6 @@ function Banner({
 
 function Pending({ day, profile }: { readonly day: FamilyDay; readonly profile: Profile }) {
   const name = (id: string) => profile.children.find((c) => c.id === id)?.firstName ?? '';
-  const { face } = profile;
   return (
     <>
       {pendingAttempts(day).map((a) => (
@@ -77,45 +75,45 @@ function Pending({ day, profile }: { readonly day: FamilyDay; readonly profile: 
           Responde si ya vas en camino.
         </Banner>
       ))}
-      {needsRegistration(face) && (
-        <Banner
-          to={face.status === 'REJECTED' ? '/mi-rostro' : '/registrar-rostro'}
-          tone="info"
-          title={
-            face.status === 'REJECTED' ? 'Repite el registro de tu rostro' : 'Registra tu rostro'
-          }
-        >
-          {face.status === 'REJECTED'
-            ? 'El colegio no pudo aprobar tus fotos.'
-            : 'La puerta te reconocerá al recoger. Toma 1 minuto.'}
+      {needsRegistration(profile.face) && (
+        <Banner to="/registrar-rostro" tone="info" title="Registra tu rostro">
+          La puerta te reconocerá al recoger. Toma 1 minuto.
         </Banner>
       )}
     </>
   );
 }
 
+const STATE_BADGE = {
+  OUT_OF_SCHEDULE: { tone: 'gray', text: 'Fuera de horario' },
+  IN_SCHOOL: { tone: 'success', text: 'En el colegio' },
+  PENDING_PICKUP: { tone: 'notice', text: 'Por recoger' },
+} as const;
+
 function StudentCard({ day }: { readonly day: StudentDay }) {
-  const { student, enteredAt, pickup } = day;
-  const state = stateOf(day);
-  const entered = enteredAt === null ? '' : `Entró a las ${timeOf(enteredAt)}.`;
+  const { student, arrivalTime, exitTime, pickup, state } = day;
+  const arrived = arrivalTime ? `Entró a las ${arrivalTime}.` : '';
+  const badge = state === 'PICKED_UP' ? null : STATE_BADGE[state];
   return (
     <section className="card">
       <div className="person">
         <Avatar name={student.fullName} />
         <div>
           <h2>{student.fullName}</h2>
-          <p>{student.classroom}</p>
+          {student.classroom && <p>{student.classroom}</p>}
         </div>
         {pickup && <Badge tone="primary">Salió {timeOf(pickup.at)}</Badge>}
-        {state === 'AT_SCHOOL' && <Badge tone="success">En el colegio</Badge>}
-        {state === 'NOT_ARRIVED' && <Badge tone="gray">Sin entrada</Badge>}
+        {badge && <Badge tone={badge.tone}>{badge.text}</Badge>}
       </div>
       {pickup ? (
         <>
-          <SamplePhoto label={`Foto de la salida: ${pickup.by} con ${student.firstName}`} />
+          <PickupPhoto
+            url={pickup.photoUrl}
+            label={`Foto de la salida: ${pickup.by} con ${student.firstName}`}
+          />
           <p>
-            {pronoun(student)} recogió <strong>{collector(pickup)}</strong>,{' '}
-            {METHOD_SHORT[pickup.method]}. {entered}
+            Recogido por <strong>{collector(pickup)}</strong>
+            {pickup.method ? `, ${METHOD_SHORT[pickup.method]}` : ''}. {arrived}
           </p>
           {pickup.answer === 'NOT_RECOGNIZED' && (
             <Badge tone="danger">Avisaste que no reconoces a esta persona</Badge>
@@ -124,7 +122,7 @@ function StudentCard({ day }: { readonly day: StudentDay }) {
             <Link className="link" to={`/salida/${pickup.id}`}>
               Ver foto y datos
             </Link>
-            <Link className="link" to="/historial">
+            <Link className="link" to={`/historial?alumno=${student.id}`}>
               Historial
             </Link>
           </div>
@@ -132,12 +130,13 @@ function StudentCard({ day }: { readonly day: StudentDay }) {
       ) : (
         <>
           <p>
-            {state === 'NOT_ARRIVED' ? 'Hoy no registra entrada.' : entered} Su salida es a las{' '}
-            {student.exitTime}.
+            {state === 'OUT_OF_SCHEDULE' && !exitTime
+              ? 'Hoy no tiene clases.'
+              : `${arrived || 'Hoy aún no registra entrada.'} ${exitTime ? `Su salida es a las ${exitTime}.` : ''}`}
           </p>
-          {state === 'AT_SCHOOL' && (
+          {day.allowed.length > 0 && state !== 'OUT_OF_SCHEDULE' && (
             <p className="small">
-              Pueden {student.feminine ? 'recogerla' : 'recogerlo'}: {listOf(day.allowed)}.
+              Pueden recoger a {student.firstName}: {listOf(day.allowed)}.
             </p>
           )}
         </>
@@ -148,7 +147,7 @@ function StudentCard({ day }: { readonly day: StudentDay }) {
 
 export function TodayScreen() {
   const { app } = useApp();
-  const { profile } = useSession();
+  const profile = useProfile();
   const { day, failed, reload } = useToday();
   const now = useNow();
   const active = app.ports.notifier.permission() === 'granted';
@@ -180,9 +179,17 @@ export function TodayScreen() {
           {day.students.map((s) => (
             <StudentCard key={s.student.id} day={s} />
           ))}
+          {day.students.length === 0 && (
+            <section className="card">
+              <h2>Aún no tienes alumnos vinculados</h2>
+              <p className="small">Pide al colegio que te vincule a tus hijos.</p>
+            </section>
+          )}
           <section className="card">
             <h2>¿Otra persona recogerá hoy?</h2>
-            <p className="small">Genera un código de un solo uso. Solo necesita su DNI.</p>
+            <p className="small">
+              Genera un código temporal para esa persona. Solo necesita su documento.
+            </p>
             <Link className="button primary" to="/codigo">
               Generar código de recojo
             </Link>

@@ -1,5 +1,8 @@
-import type { ReactNode } from 'react';
+import { useCallback, type ReactNode } from 'react';
 import { Link, NavLink } from 'react-router';
+import { unreadCount } from '@/domain/family/people';
+import { useApp } from '../hooks/app-context';
+import { useLoad } from '../hooks/useLoad';
 import { useOnline } from '../hooks/useOnline';
 import { BackIcon, HomeIcon, KeyIcon, MailIcon, PeopleIcon, PersonIcon } from './Icons';
 
@@ -19,7 +22,15 @@ const TABS = [
 
 export type Tab = (typeof TABS)[number]['to'];
 
+/** Messages of the school not opened yet; 0 while they load or when there are none. */
+function useUnread() {
+  const { messages } = useApp().app.ports;
+  const { data } = useLoad(useCallback(() => messages.list(), [messages]));
+  return data ? unreadCount(data) : 0;
+}
+
 function TabBar({ active }: { readonly active: Tab }) {
+  const unread = useUnread();
   return (
     <nav className="tabs" aria-label="Secciones">
       {TABS.map(({ to, label, Icon }) => (
@@ -30,7 +41,15 @@ function TabBar({ active }: { readonly active: Tab }) {
           className={() => (to === active ? 'tab active' : 'tab')}
           aria-current={to === active ? 'page' : undefined}
         >
-          <Icon size={26} />
+          <span className="tab-icon">
+            <Icon size={26} />
+            {to === '/mensajes' && unread > 0 && (
+              <span className="tab-count">
+                {unread}
+                <span className="visually-hidden"> sin leer</span>
+              </span>
+            )}
+          </span>
           <span>{label}</span>
         </NavLink>
       ))}

@@ -1,60 +1,110 @@
 /**
- * The whole server, inside the browser. Data lives in localStorage so it survives closing the
- * app; the face photos only live in memory and the descriptors are not stored at all. The PIN
- * is stored as typed: this is a demo, the real one is checked and hashed on the server.
+ * The whole server, inside the browser, with the rules of the backend's parents' portal
+ * (docs/portal-padres.md). Data lives in localStorage so it survives closing the app. The
+ * password is stored as typed: this is a demo, the real one is hashed on the server.
  */
 import type {
   AccountGateway,
   Clock,
+  CodesGateway,
   DeviceNotice,
-  EntryError,
   FaceGateway,
   FamilyGateway,
+  HistoryGateway,
+  MessagesGateway,
+  NewPerson,
   Notifier,
-  PosePhotos,
-  SessionInfo,
+  PeopleGateway,
 } from '@/application/ports';
-import { fail, ok, type Result } from '@/application/shared/result';
-import type { CaptureSettings } from '@/domain/face/face-capture-model';
-import type { FaceRegistration } from '@/domain/face/face-registration';
-import type { Attempt, Pickup, Reminder, ValidationMethod } from '@/domain/family/family';
+import { fail, ok } from '@/application/shared/result';
+import { RECOMMENDED_CAPTURE, captureSettings } from '@/domain/face/capture-settings';
+import type {
+  Attempt,
+  Consents,
+  Pickup,
+  Profile,
+  StudentState,
+  ValidationMethod,
+} from '@/domain/family/family';
+import { firstWord } from '@/domain/family/family';
 import {
-  NO_ATTEMPTS,
-  afterFailure,
-  lockMinutesLeft,
-  type PinAttempts,
-} from '@/domain/security/pin-lockout';
-import { MS_PER_MINUTE, atTime, startOfDay, timeOf, type Instant } from '@/domain/time/time';
+  activeCodes,
+  isValidFor,
+  type HistoryDay,
+  type PickupCode,
+  type PickupPerson,
+} from '@/domain/family/people';
+import { isWellFormedEmail, normalizeCode } from '@/domain/security/credentials';
+import {
+  MS_PER_DAY,
+  MS_PER_MINUTE,
+  atTime,
+  isoDateOf,
+  startOfDay,
+  timeOf,
+  weekdayOf,
+  type Instant,
+} from '@/domain/time/time';
 import { jsonSlot } from '../storage/json-slot';
-import { FREQUENT_ADULTS, GUARDIANS, SCHOOL, STUDENTS, type DemoGuardian } from './demo-data';
+import {
+  DOCUMENT_TYPES,
+  DOOR,
+  GRANDMOTHER,
+  GUARDIANS,
+  MESSAGES,
+  SAMPLE_PHOTO,
+  SCHOOL,
+  STUDENTS,
+  type DemoGuardian,
+} from './demo-data';
 
-/** Values of the provider's face parameters plus the panel's fixed capture rules. */
-const CAPTURE_SETTINGS: CaptureSettings = {
-  engine: { name: 'human', version: '3.3.6' },
-  parametersVersion: 1,
-  minDetectionScore: 0.65,
-  faceWidth: { min: 0.22, max: 0.78 },
-  maxCenterOffset: 0.14,
-  brightness: { min: 55, max: 225 },
-  minLandmarks: 468,
-  frontalUpToDegrees: 8,
-  minRotationDegrees: 12,
-  maxRotationDegrees: 35,
-  minReal: 0.3,
-  minLive: 0.3,
-  minSelfSimilarity: 50,
-  stableFrames: 3,
-};
+const INVITATION_TTL = 72 * 60 * MS_PER_MINUTE;
+const MAX_INVITATION_FAILURES = 5;
+const MAX_SIGN_IN_FAILURES = 5;
+const SIGN_IN_LOCK = 15 * MS_PER_MINUTE;
+const CODE_TTL = 12 * 60 * MS_PER_MINUTE;
+/** The school's `codesPerStudentPerDay`. */
+const CODES_PER_STUDENT_PER_DAY = 2;
+const CODE_LETTERS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+
+interface Details {
+  readonly name: string;
+  readonly email: string;
+  readonly phone: string | null;
+}
 
 interface AccountRow {
-  readonly invitationUsed: boolean;
-  readonly pin: string | null;
-  readonly face: FaceRegistration;
+  readonly invitationSentAt: Instant;
+  readonly invitationFailures: number;
+  readonly password: string | null;
+  readonly hasFace: boolean;
+  readonly consents: Consents;
+  readonly biometricSince: Instant | null;
+  readonly signInFailures: number;
+  readonly lockedUntil: Instant | null;
+  /** What the guardian changed in Cuenta. */
+  readonly details: Details | null;
+  /** Message id → when "Enterado" was answered (0: only read). */
+  readonly messages: Readonly<Record<string, Instant>>;
+}
+
+interface AdultRow {
+  readonly id: string;
+  readonly name: string;
+  readonly documentTypeId: string;
+  readonly document: string;
+  readonly email: string | null;
+  readonly phone: string | null;
+  readonly relationship: string;
+  readonly validUntil: string | null;
+  readonly studentIds: readonly string[];
+  readonly hasFace: boolean;
+  readonly hasAccount: boolean;
 }
 
 interface DayRow {
   readonly start: Instant;
-  readonly entries: Readonly<Record<string, Instant>>;
+  readonly arrivals: Readonly<Record<string, Instant>>;
   readonly pickups: readonly Pickup[];
   readonly attempts: readonly Attempt[];
   readonly reminders: readonly {
@@ -65,19 +115,23 @@ interface DayRow {
   }[];
 }
 
+/** Change it when Database changes: data saved by an older version starts over. */
+const SCHEMA = 2;
+
 interface Database {
+  readonly schema: number;
   readonly session: string | null;
   readonly accounts: Readonly<Record<string, AccountRow>>;
-  readonly tries: Readonly<Record<string, PinAttempts>>;
+  readonly adults: readonly AdultRow[];
+  readonly codes: readonly (PickupCode & { readonly guardianId: string })[];
   readonly day: DayRow;
 }
 
 export interface DemoControls {
-  enter(studentId: string): void;
+  arrive(studentId: string): void;
   exit(studentId: string, method: ValidationMethod): void;
   attempt(studentId: string): void;
   remind(studentId: string): void;
-  resolveFace(approved: boolean): void;
   /** Seconds the notices wait, to lock the phone or leave the app meanwhile. */
   setDelay(seconds: number): void;
   reset(): void;
@@ -87,8 +141,18 @@ export interface DemoBackend {
   readonly account: AccountGateway;
   readonly family: FamilyGateway;
   readonly faces: FaceGateway;
+  readonly people: PeopleGateway;
+  readonly codes: CodesGateway;
+  readonly messages: MessagesGateway;
+  readonly history: HistoryGateway;
   readonly controls: DemoControls;
 }
+
+const withRelationship = (name: string, relationship: string | null) =>
+  relationship ? `${name} (${relationship})` : name;
+
+/** As the API answers a refused request: the HTTP adapters turn the status into a reason. */
+const refused = (status: number) => new Error(`${String(status)}: refused by the demo backend.`);
 
 export function demoBackend(
   storage: Storage,
@@ -97,7 +161,6 @@ export function demoBackend(
   latencyMs = 250,
 ): DemoBackend {
   const listeners = new Set<() => void>();
-  let photos: PosePhotos = {};
   let delay = 0;
   let sequence = 0;
 
@@ -110,17 +173,18 @@ export function demoBackend(
       Math.max(startOfDay(now), Math.min(atTime(now, time), now - minutesAgo * MS_PER_MINUTE));
     return {
       start: startOfDay(now),
-      entries: { lucas: moment('07:28', 20), sofia: moment('07:41', 12) },
+      arrivals: { lucas: moment('07:28', 20), sofia: moment('07:41', 12) },
       pickups: [
         {
           id: 'salida-lucas',
           studentId: 'lucas',
           at: moment('13:34', 2),
           by: 'Ana Rojas',
-          relationship: 'mamá',
+          relationship: 'Madre',
           method: 'FACE',
+          place: DOOR,
+          photoUrl: SAMPLE_PHOTO,
           answer: null,
-          answeredAt: null,
         },
       ],
       attempts: [],
@@ -128,23 +192,49 @@ export function demoBackend(
     };
   }
 
-  const newDatabase = (): Database => ({
-    session: null,
-    accounts: Object.fromEntries(
-      GUARDIANS.map((g) => [
-        g.id,
+  const newDatabase = (): Database => {
+    const now = clock.now();
+    const read = Object.fromEntries(
+      MESSAGES.filter((m) => m.read).map((m) => [m.id, m.acknowledged ? now : 0]),
+    );
+    return {
+      schema: SCHEMA,
+      session: null,
+      accounts: Object.fromEntries(
+        GUARDIANS.map((g) => [
+          g.id,
+          {
+            invitationSentAt: now,
+            invitationFailures: 0,
+            password: null,
+            hasFace: g.hasFace,
+            consents: { biometric: g.hasFace, imageUse: false, receivesPhotos: true },
+            biometricSince: g.hasFace ? now - 10 * MS_PER_DAY : null,
+            signInFailures: 0,
+            lockedUntil: null,
+            details: null,
+            messages: read,
+          },
+        ]),
+      ),
+      adults: [
         {
-          invitationUsed: false,
-          pin: null,
-          face: { status: g.face, submittedAt: null, rejectedReason: null },
+          ...GRANDMOTHER,
+          validUntil: `${isoDateOf(now).slice(0, 4)}-12-31`,
+          studentIds: STUDENTS.map((s) => s.id),
+          hasAccount: false,
         },
-      ]),
-    ),
-    tries: {},
-    day: newDay(),
-  });
+      ],
+      codes: [],
+      day: newDay(),
+    };
+  };
 
   const slot = jsonSlot<Database>(storage, 'parents.demo', newDatabase);
+  // Saved at once, so the invitations keep the date they were sent. Data of an older version of
+  // the demo (without the fields this one reads) is replaced.
+  const saved = slot.read() as Partial<Database>;
+  slot.write(saved.schema === SCHEMA ? (saved as Database) : newDatabase());
 
   function read(): Database {
     const db = slot.read();
@@ -155,143 +245,210 @@ export function demoBackend(
     listeners.forEach((l) => l());
   }
   const writeDay = (change: Partial<DayRow>) => write({ day: { ...read().day, ...change } });
-
   const wait = () => new Promise<void>((done) => setTimeout(done, latencyMs));
 
-  function guardian(id: string): { person: DemoGuardian; account: AccountRow } {
-    const person = GUARDIANS.find((g) => g.id === id);
-    const account = read().accounts[id];
-    if (!person || !account) throw new Error('Unknown guardian.');
-    return { person, account };
-  }
-  function me() {
-    const { session } = read();
-    if (!session) throw new Error('No session.');
-    return guardian(session);
+  function row(id: string): AccountRow {
+    const found = read().accounts[id];
+    if (!found) throw new Error('Unknown guardian.');
+    return found;
   }
   function writeAccount(id: string, change: Partial<AccountRow>) {
-    const { accounts } = read();
-    write({ accounts: { ...accounts, [id]: { ...guardian(id).account, ...change } } });
+    write({ accounts: { ...read().accounts, [id]: { ...row(id), ...change } } });
   }
+  function me(): DemoGuardian {
+    const { session } = read();
+    const person = GUARDIANS.find((g) => g.id === session);
+    if (!person) throw new Error('401: no session.');
+    return person;
+  }
+  const detailsOf = (g: DemoGuardian): Details =>
+    row(g.id).details ?? { name: g.name, email: g.email, phone: g.phone };
 
-  function info(id: string): SessionInfo {
-    const { person, account } = guardian(id);
-    const { firstName, fullName, dni, relationship } = person;
-    const profile = {
-      guardianId: id,
-      firstName,
-      fullName,
-      dni,
-      relationship,
+  function profileOf(g: DemoGuardian): Profile {
+    const r = row(g.id);
+    const details = detailsOf(g);
+    return {
+      guardianId: g.id,
+      name: details.name,
+      firstName: firstWord(details.name),
+      email: details.email,
+      phone: details.phone,
+      documentType: 'DNI',
+      document: g.document,
       school: SCHOOL,
-      children: STUDENTS,
-      face: account.face,
+      children: STUDENTS.map((s) => ({
+        id: s.id,
+        firstName: s.firstName,
+        fullName: s.fullName,
+        relationship: g.relationship,
+        canManage: true,
+      })),
+      face: { status: r.hasFace ? 'ACTIVE' : 'NOT_REGISTERED' },
+      consents: r.consents,
+      biometricSince: r.biometricSince,
     };
-    return { pinCreated: account.pin !== null, profile };
   }
 
-  /** Three wrong tries lock that DNI for 5 minutes. */
-  function enter(
-    dni: string,
-    accepts: (person: DemoGuardian, account: AccountRow) => boolean,
-    onEnter: (id: string) => void,
-  ): Result<SessionInfo, EntryError> {
-    const now = clock.now();
-    const tries = read().tries[dni] ?? NO_ATTEMPTS;
-    const locked = lockMinutesLeft(tries, now);
-    if (locked > 0) return fail({ kind: 'LOCKED', minutes: locked });
-    const person = GUARDIANS.find((g) => g.dni === dni);
-    if (!person || !accepts(person, guardian(person.id).account)) {
-      const next = afterFailure(tries, now);
-      write({ tries: { ...read().tries, [dni]: next } });
-      const minutes = lockMinutesLeft(next, now);
-      return fail(minutes > 0 ? { kind: 'LOCKED', minutes } : { kind: 'WRONG' });
+  /** The invitation of that document, if the code is right and still valid. */
+  function checkInvitation(document: string, code: string) {
+    const person = GUARDIANS.find((g) => g.document === document);
+    if (!person) return fail('WRONG' as const);
+    const r = row(person.id);
+    const expired = clock.now() - r.invitationSentAt > INVITATION_TTL;
+    if (r.password !== null || expired || r.invitationFailures >= MAX_INVITATION_FAILURES) {
+      return fail('EXPIRED' as const);
     }
-    onEnter(person.id);
-    write({ session: person.id, tries: { ...read().tries, [dni]: NO_ATTEMPTS } });
-    return ok(info(person.id));
+    if (normalizeCode(code) !== person.invitation) {
+      writeAccount(person.id, { invitationFailures: r.invitationFailures + 1 });
+      return fail('WRONG' as const);
+    }
+    return ok(person);
   }
 
   const account: AccountGateway = {
     async current() {
       await wait();
       const { session } = read();
-      return session ? info(session) : null;
+      return session ? profileOf(me()) : null;
     },
-    async redeemInvitation(dni, code) {
+    async validateInvitation(document, code) {
       await wait();
-      return enter(
-        dni,
-        (person, row) => !row.invitationUsed && person.invitation === code,
-        (id) => writeAccount(id, { invitationUsed: true }),
-      );
+      const checked = checkInvitation(document, code);
+      if (!checked.ok) return checked;
+      const p = checked.value;
+      return ok({
+        document: p.document,
+        code: normalizeCode(code),
+        name: detailsOf(p).name,
+        email: detailsOf(p).email,
+        school: SCHOOL.name,
+        expiresAt: row(p.id).invitationSentAt + INVITATION_TTL,
+      });
     },
-    async createPin(pin) {
+    async createAccount(invitation, password) {
       await wait();
-      writeAccount(me().person.id, { pin });
+      if (password.length < 8) return fail('TOO_SHORT');
+      const checked = checkInvitation(invitation.document, invitation.code);
+      if (!checked.ok) return checked;
+      writeAccount(checked.value.id, { password });
+      return ok(null);
     },
-    async signIn(dni, pin) {
+    async signIn(email, password) {
       await wait();
-      return enter(
-        dni,
-        (_, row) => row.pin !== null && row.pin === pin,
-        () => {},
-      );
+      const person = GUARDIANS.find((g) => detailsOf(g).email === email.toLowerCase());
+      if (!person) return fail('WRONG');
+      const r = row(person.id);
+      if (r.lockedUntil !== null && clock.now() < r.lockedUntil) return fail('LOCKED');
+      if (r.password === null || r.password !== password) {
+        const failures = r.signInFailures + 1;
+        const locked = failures >= MAX_SIGN_IN_FAILURES;
+        writeAccount(person.id, {
+          signInFailures: locked ? 0 : failures,
+          lockedUntil: locked ? clock.now() + SIGN_IN_LOCK : null,
+        });
+        return fail(locked ? 'LOCKED' : 'WRONG');
+      }
+      writeAccount(person.id, { signInFailures: 0, lockedUntil: null });
+      write({ session: person.id });
+      return ok(profileOf(person));
     },
     async signOut() {
       await wait();
       write({ session: null });
     },
+    async updateConsents(change) {
+      await wait();
+      const { id } = me();
+      const r = row(id);
+      const consents = { ...r.consents, ...change };
+      writeAccount(id, {
+        consents,
+        biometricSince: consents.biometric ? (r.biometricSince ?? clock.now()) : null,
+        // Withdrawing the biometric consent deletes the face, as the backend does.
+        ...(change.biometric === false ? { hasFace: false } : {}),
+      });
+      return profileOf(me());
+    },
+    async updateDetails(details) {
+      await wait();
+      const person = me();
+      const email = details.email.trim().toLowerCase();
+      const name = details.name.trim();
+      const phone = details.phone?.trim() || null;
+      if (!name || name.length > 120 || !isWellFormedEmail(email)) return fail('INVALID');
+      if (phone && !/^\+?\d{6,15}$/.test(phone)) return fail('INVALID');
+      if (GUARDIANS.some((g) => g.id !== person.id && detailsOf(g).email === email)) {
+        return fail('EMAIL_TAKEN');
+      }
+      writeAccount(person.id, { details: { name, email, phone } });
+      return ok(profileOf(person));
+    },
   };
 
-  function reminderFor(row: DayRow['reminders'][number], myId: string): Reminder {
-    return {
-      id: row.id,
-      studentId: row.studentId,
-      at: row.at,
-      recipients: GUARDIANS.map((g) => ({
-        name: g.fullName,
-        relationship: g.relationship,
-        isMe: g.id === myId,
-        sentAt: row.at,
-        answeredAt: row.answers[g.id] ?? null,
-      })),
-    };
-  }
+  /** Adults who may pick the student up today. */
+  const adultsOf = (studentId: string) => {
+    const today = isoDateOf(clock.now());
+    return read().adults.filter(
+      (a) => a.studentIds.includes(studentId) && (a.validUntil === null || a.validUntil >= today),
+    );
+  };
 
-  function answerPickup(id: string, answer: Pickup['answer']) {
-    const answeredAt = clock.now();
-    writeDay({
-      pickups: read().day.pickups.map((p) => (p.id === id ? { ...p, answer, answeredAt } : p)),
-    });
+  function stateOf(studentId: string, exitTime: string, entryTime: string): StudentState {
+    const { day } = read();
+    const now = clock.now();
+    if (day.pickups.some((p) => p.studentId === studentId)) return 'PICKED_UP';
+    if (now >= atTime(now, exitTime)) return 'PENDING_PICKUP';
+    const arrived = day.arrivals[studentId];
+    const start = Math.min(atTime(now, entryTime), arrived ?? Infinity);
+    return now >= start ? 'IN_SCHOOL' : 'OUT_OF_SCHEDULE';
   }
 
   const family: FamilyGateway = {
     async today() {
       await wait();
       const { day } = read();
-      const { id } = me().person;
-      const others = GUARDIANS.filter((g) => g.id !== id).map(
-        (g) => `${g.fullName} (${g.relationship})`,
+      const person = me();
+      const others = GUARDIANS.filter((g) => g.id !== person.id).map((g) =>
+        withRelationship(detailsOf(g).name, g.relationship),
       );
       return {
-        students: STUDENTS.map((student) => ({
-          student,
-          enteredAt: day.entries[student.id] ?? null,
-          pickup: day.pickups.find((p) => p.studentId === student.id) ?? null,
-          allowed: ['tú', ...others, ...FREQUENT_ADULTS],
-        })),
+        students: STUDENTS.map(({ classroom, entryTime, exitTime, ...student }) => {
+          const arrived = day.arrivals[student.id];
+          return {
+            student: { ...student, classroom, relationship: person.relationship, canManage: true },
+            state: stateOf(student.id, exitTime, entryTime),
+            entryTime,
+            exitTime,
+            arrivalTime: arrived === undefined ? null : timeOf(arrived),
+            pickup: day.pickups.find((p) => p.studentId === student.id) ?? null,
+            allowed: [
+              'tú',
+              ...others,
+              ...adultsOf(student.id).map((a) => withRelationship(a.name, a.relationship)),
+            ],
+          };
+        }),
         attempts: day.attempts,
-        reminders: day.reminders.map((r) => reminderFor(r, id)),
+        reminders: day.reminders.map((r) => ({
+          id: r.id,
+          studentId: r.studentId,
+          at: r.at,
+          recipients: GUARDIANS.map((g) => ({
+            name: detailsOf(g).name,
+            relationship: g.relationship,
+            isMe: g.id === person.id,
+            sentAt: r.at,
+            answeredAt: r.answers[g.id] ?? null,
+          })),
+        })),
       };
     },
-    async confirmPickup(id) {
+    async rectify(pickup, authorized) {
       await wait();
-      answerPickup(id, 'RECOGNIZED');
-    },
-    async reportPickup(id) {
-      await wait();
-      answerPickup(id, 'NOT_RECOGNIZED');
+      const answer = authorized ? 'RECOGNIZED' : 'NOT_RECOGNIZED';
+      writeDay({
+        pickups: read().day.pickups.map((p) => (p.id === pickup.id ? { ...p, answer } : p)),
+      });
     },
     async markAttemptSeen(id) {
       writeDay({
@@ -300,7 +457,7 @@ export function demoBackend(
     },
     async answerReminder(id) {
       await wait();
-      const { person } = me();
+      const person = me();
       writeDay({
         reminders: read().day.reminders.map((r) =>
           r.id === id ? { ...r, answers: { ...r.answers, [person.id]: clock.now() } } : r,
@@ -316,20 +473,266 @@ export function demoBackend(
   const faces: FaceGateway = {
     async captureSettings() {
       await wait();
-      return CAPTURE_SETTINGS;
+      return captureSettings(RECOMMENDED_CAPTURE, 1);
     },
-    async submit(submission) {
+    async submit() {
       await wait();
-      photos = submission.photos;
-      const face = { status: 'IN_REVIEW', submittedAt: clock.now(), rejectedReason: null } as const;
-      writeAccount(me().person.id, { face });
+      const { id } = me();
+      if (!row(id).consents.biometric) throw new Error('400: biometric consent missing.');
+      // As the backend: the face is active at once, without a review.
+      writeAccount(id, { hasFace: true });
     },
-    photos: async () => photos,
-    async erase() {
+  };
+
+  const typeOf = (id: string) => DOCUMENT_TYPES.find((t) => t.id === id);
+  const today = () => isoDateOf(clock.now());
+
+  function isValidPerson(p: NewPerson) {
+    return (
+      p.name.trim().length > 0 &&
+      p.relationship.trim().length > 0 &&
+      isWellFormedEmail(p.email) &&
+      isValidFor(typeOf(p.documentTypeId), p.document) &&
+      (p.validUntil === null || p.validUntil >= today())
+    );
+  }
+
+  const people: PeopleGateway = {
+    async documentTypes() {
       await wait();
-      photos = {};
-      const face = { status: 'NOT_REGISTERED', submittedAt: null, rejectedReason: null } as const;
-      writeAccount(me().person.id, { face });
+      return DOCUMENT_TYPES;
+    },
+    async list(studentIds) {
+      await wait();
+      const person = me();
+      const tutors: PickupPerson[] = GUARDIANS.map((g) => ({
+        id: g.id,
+        type: 'TUTOR',
+        name: detailsOf(g).name,
+        relationship: g.relationship,
+        isMe: g.id === person.id,
+        document: g.document,
+        email: detailsOf(g).email,
+        validUntil: null,
+        expired: false,
+        hasAccount: row(g.id).password !== null,
+        hasFace: row(g.id).hasFace,
+        studentIds: STUDENTS.map((s) => s.id).filter((id) => studentIds.includes(id)),
+      }));
+      const adults: PickupPerson[] = read()
+        .adults.filter((a) => a.studentIds.some((id) => studentIds.includes(id)))
+        .map((a) => ({
+          id: a.id,
+          type: 'AUTHORIZED',
+          name: a.name,
+          relationship: a.relationship,
+          isMe: false,
+          document: a.document,
+          email: a.email,
+          validUntil: a.validUntil,
+          expired: a.validUntil !== null && a.validUntil < today(),
+          hasAccount: a.hasAccount,
+          hasFace: a.hasFace,
+          studentIds: a.studentIds.filter((id) => studentIds.includes(id)),
+        }));
+      return [...tutors, ...adults];
+    },
+    async add(studentId, p) {
+      await wait();
+      me();
+      if (!isValidPerson(p)) return fail('INVALID');
+      if (GUARDIANS.some((g) => g.document === p.document)) return fail('EXISTS');
+      const { adults } = read();
+      const known = adults.find((a) => a.document === p.document);
+      if (known) {
+        if (known.studentIds.includes(studentId) || known.documentTypeId !== p.documentTypeId) {
+          return fail('EXISTS');
+        }
+        // As the backend: someone the school knows is linked as they are, without a new code.
+        write({
+          adults: adults.map((a) =>
+            a.id === known.id ? { ...a, studentIds: [...a.studentIds, studentId] } : a,
+          ),
+        });
+        return ok('NOT_NEEDED');
+      }
+      write({
+        adults: [
+          ...adults,
+          {
+            id: newId(),
+            name: p.name.trim(),
+            documentTypeId: p.documentTypeId,
+            document: p.document,
+            email: p.email.trim().toLowerCase(),
+            phone: p.phone,
+            relationship: p.relationship.trim(),
+            validUntil: p.validUntil,
+            studentIds: [studentId],
+            hasFace: false,
+            hasAccount: false,
+          },
+        ],
+      });
+      return ok('SENT');
+    },
+    async remove(studentId, personId) {
+      await wait();
+      me();
+      if (GUARDIANS.some((g) => g.id === personId)) throw refused(403);
+      write({
+        adults: read()
+          .adults.map((a) =>
+            a.id === personId
+              ? { ...a, studentIds: a.studentIds.filter((id) => id !== studentId) }
+              : a,
+          )
+          .filter((a) => a.studentIds.length > 0),
+      });
+    },
+  };
+
+  function newCode() {
+    const values = crypto.getRandomValues(new Uint32Array(8));
+    return [...values].map((v) => CODE_LETTERS[v % CODE_LETTERS.length] ?? 'A').join('');
+  }
+
+  const codes: CodesGateway = {
+    async create(studentId, recipient) {
+      await wait();
+      const person = me();
+      const document = recipient.document;
+      if (!recipient.name.trim() || !isValidFor(recipient.documentType, document)) {
+        return fail('INVALID');
+      }
+      const now = clock.now();
+      const { codes: all } = read();
+      const todays = all.filter((c) => c.studentId === studentId && c.createdAt >= startOfDay(now));
+      if (todays.length >= CODES_PER_STUDENT_PER_DAY) return fail('LIMIT');
+      const code = {
+        id: newId(),
+        guardianId: person.id,
+        studentId,
+        code: newCode(),
+        recipientName: recipient.name.trim(),
+        documentType: recipient.documentType.name,
+        recipientDocument: document,
+        createdAt: now,
+        expiresAt: now + CODE_TTL,
+      };
+      write({ codes: [...all.filter((c) => c.expiresAt > now - MS_PER_DAY), code] });
+      return ok<PickupCode>(code);
+    },
+    async mine() {
+      await wait();
+      const person = me();
+      return activeCodes(
+        read().codes.filter((c) => c.guardianId === person.id),
+        clock.now(),
+      );
+    },
+  };
+
+  const messages: MessagesGateway = {
+    async list() {
+      await wait();
+      const state = row(me().id).messages;
+      const now = clock.now();
+      return MESSAGES.map((m) => {
+        const answered = state[m.id];
+        return {
+          id: m.id,
+          from: 'Administración',
+          audience: m.audience,
+          at: Math.min(atTime(now - m.daysAgo * MS_PER_DAY, m.time), now - 30 * MS_PER_MINUTE),
+          title: m.title,
+          paragraphs: m.paragraphs,
+          important: m.important,
+          askAcknowledgement: m.askAcknowledgement,
+          read: answered !== undefined,
+          acknowledgedAt: answered ? answered : null,
+        };
+      });
+    },
+    async markRead(id) {
+      const person = me();
+      const state = row(person.id).messages;
+      if (state[id] === undefined) writeAccount(person.id, { messages: { ...state, [id]: 0 } });
+    },
+    async acknowledge(id) {
+      await wait();
+      const person = me();
+      writeAccount(person.id, { messages: { ...row(person.id).messages, [id]: clock.now() } });
+    },
+  };
+
+  /** Past school days follow a pattern; today is the day's real data. */
+  const history: HistoryGateway = {
+    async days(studentId) {
+      await wait();
+      me();
+      const index = STUDENTS.findIndex((s) => s.id === studentId);
+      const student = STUDENTS[index];
+      if (!student) return [];
+      const now = clock.now();
+      const { day } = read();
+      const days: HistoryDay[] = [];
+      for (let i = 0; i < 30; i++) {
+        const start = startOfDay(now) - i * MS_PER_DAY;
+        const weekday = weekdayOf(start);
+        if (weekday === 'sábado' || weekday === 'domingo') continue;
+        if (i === 0) {
+          const arrived = day.arrivals[studentId];
+          const pickup = day.pickups.find((p) => p.studentId === studentId);
+          if (arrived === undefined) continue;
+          days.push({
+            day: start,
+            entry: { at: arrived, by: 'Carlos Rojas', relationship: 'Padre' },
+            exit: pickup
+              ? {
+                  at: pickup.at,
+                  by: pickup.by,
+                  relationship: pickup.relationship,
+                  pickupId: pickup.id,
+                  method: pickup.method,
+                  photoUrl: pickup.photoUrl,
+                }
+              : null,
+          });
+          continue;
+        }
+        const turn = i + index * 3;
+        if (turn % 11 === 4) {
+          days.push({ day: start, entry: null, exit: null });
+          continue;
+        }
+        const dropper = turn % 2 === 0 ? GUARDIANS[0] : GUARDIANS[1];
+        const [by, relationship, method] =
+          turn % 7 === 2
+            ? ['Miguel Torres', null, 'CODE' as const]
+            : turn % 5 === 1
+              ? ['Rosa Díaz', 'Abuela', 'FACE' as const]
+              : turn % 3 === 0
+                ? ['Carlos Rojas', 'Padre', 'DOCUMENT' as const]
+                : ['Ana Rojas', 'Madre', 'FACE' as const];
+        days.push({
+          day: start,
+          entry: {
+            at: atTime(start, student.entryTime) - ((turn * 7) % 20) * MS_PER_MINUTE,
+            by: dropper?.name ?? null,
+            relationship: dropper?.relationship ?? null,
+          },
+          exit: {
+            at: atTime(start, student.exitTime) + ((turn * 5) % 14) * MS_PER_MINUTE,
+            by,
+            relationship,
+            pickupId: `historial-${studentId}-${String(i)}`,
+            method,
+            photoUrl: SAMPLE_PHOTO,
+          },
+        });
+      }
+      return days;
     },
   };
 
@@ -341,49 +744,58 @@ export function demoBackend(
     if (!found) throw new Error('Unknown student.');
     return found;
   };
-  const pronoun = (id: string) => (student(id).feminine ? 'La' : 'Lo');
 
   const controls: DemoControls = {
-    enter(id) {
+    arrive(id) {
       const at = clock.now();
       const { day } = read();
       writeDay({
-        entries: { ...day.entries, [id]: at },
+        arrivals: { ...day.arrivals, [id]: at },
         pickups: day.pickups.filter((p) => p.studentId !== id),
         reminders: day.reminders.filter((r) => r.studentId !== id),
       });
       notify({
         title: `${student(id).firstName} entró al colegio`,
-        body: `${timeOf(at)}, ${SCHOOL.door}.`,
+        body: `${timeOf(at)}, ${DOOR.toLowerCase()}.`,
         url: '/',
         tag: `entrada-${id}`,
       });
     },
     exit(id, method) {
       const at = clock.now();
-      const { day } = read();
+      const { day, codes: all } = read();
+      // With a code, whoever the latest code of the student is for.
+      const code = activeCodes(
+        all.filter((c) => c.studentId === id),
+        at,
+      )[0];
       const by =
         method === 'CODE'
-          ? { by: 'Miguel Torres', relationship: null }
-          : { by: 'Ana Rojas', relationship: 'mamá' };
+          ? { by: code?.recipientName ?? 'Miguel Torres', relationship: null }
+          : { by: 'Ana Rojas', relationship: 'Madre' };
       const pickup: Pickup = {
         id: newId(),
         studentId: id,
         at,
         ...by,
         method,
+        place: DOOR,
+        photoUrl: SAMPLE_PHOTO,
         answer: null,
-        answeredAt: null,
       };
-      writeDay({
-        entries: { [id]: at, ...day.entries },
-        pickups: [...day.pickups.filter((p) => p.studentId !== id), pickup],
+      write({
+        // The code is used once.
+        codes: code ? all.filter((c) => c.id !== code.id) : all,
+        day: {
+          ...day,
+          arrivals: { [id]: at, ...day.arrivals },
+          pickups: [...day.pickups.filter((p) => p.studentId !== id), pickup],
+        },
       });
-      const who = by.relationship ? `${by.by} (${by.relationship})` : by.by;
       // No photo: it would be visible on the locked screen. It is inside the app.
       notify({
         title: `${student(id).firstName} salió del colegio`,
-        body: `${timeOf(at)}. ${pronoun(id)} recogió ${who}. Toca para ver la foto.`,
+        body: `${timeOf(at)}. Recogido por ${withRelationship(by.by, by.relationship)}. Toca para ver la foto.`,
         url: `/salida/${pickup.id}`,
         tag: `salida-${pickup.id}`,
       });
@@ -403,7 +815,7 @@ export function demoBackend(
       const reminder = { id: newId(), studentId: id, at: clock.now(), answers: {} };
       const { day } = read();
       writeDay({
-        entries: { [id]: reminder.at, ...day.entries },
+        arrivals: { [id]: reminder.at, ...day.arrivals },
         pickups: day.pickups.filter((p) => p.studentId !== id),
         reminders: [...day.reminders.filter((r) => r.studentId !== id), reminder],
       });
@@ -414,32 +826,13 @@ export function demoBackend(
         tag: `recordatorio-${reminder.id}`,
       });
     },
-    resolveFace(approved) {
-      const { session } = read();
-      if (!session || guardian(session).account.face.status !== 'IN_REVIEW') return;
-      const { face } = guardian(session).account;
-      writeAccount(session, {
-        face: approved
-          ? { ...face, status: 'ACTIVE' }
-          : { ...face, status: 'REJECTED', rejectedReason: 'Una de las fotos salió borrosa.' },
-      });
-      notify({
-        title: approved ? 'Tu rostro ya está activo' : 'Repite el registro de tu rostro',
-        body: approved
-          ? 'La puerta ya puede reconocerte.'
-          : 'El colegio no pudo aprobar tus fotos. Toca para ver el motivo.',
-        url: '/mi-rostro',
-        tag: 'mi-rostro',
-      });
-    },
     setDelay(seconds) {
       delay = seconds;
     },
     reset() {
-      photos = {};
       slot.clear();
     },
   };
 
-  return { account, family, faces, controls };
+  return { account, family, faces, people, codes, messages, history, controls };
 }

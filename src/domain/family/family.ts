@@ -4,32 +4,48 @@ import type { Instant } from '../time/time';
 
 export interface School {
   readonly name: string;
-  readonly phone: string;
-  readonly door: string;
+  /** Not in the API yet: without it the app does not offer to call. */
+  readonly phone: string | null;
 }
 
-export interface Student {
+/** A student the guardian is linked to (`GET /students`). */
+export interface Child {
   readonly id: string;
   readonly firstName: string;
   readonly fullName: string;
-  readonly classroom: string;
-  readonly feminine: boolean;
-  /** "HH:MM" */
-  readonly exitTime: string;
+  /** The guardian's relationship to the student: "Madre", "Tío". */
+  readonly relationship: string;
+  /** A tutor: manages who picks the student up and confirms pickups. */
+  readonly canManage: boolean;
+}
+
+export interface Consents {
+  /** Needed to register the face. Withdrawing it deletes the face. */
+  readonly biometric: boolean;
+  /** Their photo may appear in the exit notices of the other guardians. */
+  readonly imageUse: boolean;
+  /** They want photos in the exit notices they receive. */
+  readonly receivesPhotos: boolean;
 }
 
 export interface Profile {
   readonly guardianId: string;
+  readonly name: string;
   readonly firstName: string;
-  readonly fullName: string;
-  readonly dni: string;
-  readonly relationship: string;
+  readonly email: string;
+  readonly phone: string | null;
+  readonly documentType: string;
+  readonly document: string;
   readonly school: School;
-  readonly children: readonly Student[];
+  readonly children: readonly Child[];
   readonly face: FaceRegistration;
+  readonly consents: Consents;
+  /** When the biometric consent was given; null without it. */
+  readonly biometricSince: Instant | null;
 }
 
-export type ValidationMethod = 'FACE' | 'CODE' | 'DNI';
+/** How the door validated whoever picked the student up. */
+export type ValidationMethod = 'FACE' | 'CODE' | 'DOCUMENT' | 'MANUAL' | 'ALONE';
 export type PickupAnswer = 'RECOGNIZED' | 'NOT_RECOGNIZED';
 
 export interface Pickup {
@@ -37,13 +53,35 @@ export interface Pickup {
   readonly studentId: string;
   readonly at: Instant;
   readonly by: string;
-  /** "mamá"; null for someone with a code. */
+  /** "Madre"; null for someone with a temporary code. */
   readonly relationship: string | null;
-  readonly method: ValidationMethod;
+  /** Null until the detail is known. */
+  readonly method: ValidationMethod | null;
+  /** Where: the station's name ("Puerta principal"). */
+  readonly place: string | null;
+  /** Temporary; null without a photo, expired, or not allowed. */
+  readonly photoUrl: string | null;
+  /** What this guardian answered, on this device. */
   readonly answer: PickupAnswer | null;
-  readonly answeredAt: Instant | null;
 }
 
+/** As `GET /students/:id/status` names it. */
+export type StudentState = 'OUT_OF_SCHEDULE' | 'IN_SCHOOL' | 'PENDING_PICKUP' | 'PICKED_UP';
+
+export interface StudentDay {
+  readonly student: Child & { readonly classroom: string | null };
+  readonly state: StudentState;
+  /** "HH:MM"; null on a day without classes. */
+  readonly entryTime: string | null;
+  readonly exitTime: string | null;
+  /** "HH:MM" of today's arrival, if it was registered. */
+  readonly arrivalTime: string | null;
+  readonly pickup: Pickup | null;
+  /** Who may pick the student up today, as the parent reads it: "tú", "Ana Rojas (Madre)". */
+  readonly allowed: readonly string[];
+}
+
+/** Only in the demo for now: the backend does not send these yet. */
 export interface Attempt {
   readonly id: string;
   readonly studentId: string;
@@ -66,24 +104,11 @@ export interface Reminder {
   readonly recipients: readonly Recipient[];
 }
 
-export interface StudentDay {
-  readonly student: Student;
-  readonly enteredAt: Instant | null;
-  readonly pickup: Pickup | null;
-  /** Who may pick the student up today, as the parent reads it: "tú", "Ana Rojas (mamá)". */
-  readonly allowed: readonly string[];
-}
-
 export interface FamilyDay {
   readonly students: readonly StudentDay[];
   readonly attempts: readonly Attempt[];
   readonly reminders: readonly Reminder[];
 }
-
-export type StudentState = 'NOT_ARRIVED' | 'AT_SCHOOL' | 'LEFT';
-
-export const stateOf = (d: StudentDay): StudentState =>
-  d.pickup ? 'LEFT' : d.enteredAt === null ? 'NOT_ARRIVED' : 'AT_SCHOOL';
 
 const hasLeft = (day: FamilyDay, studentId: string) =>
   day.students.some((s) => s.student.id === studentId && s.pickup !== null);
@@ -103,6 +128,8 @@ export const initials = (name: string) =>
     .map((word) => word[0] ?? '')
     .join('')
     .toUpperCase();
+
+export const firstWord = (name: string) => name.trim().split(/\s+/)[0] ?? name;
 
 /** ["a", "b", "c"] → "a, b y c" */
 export const listOf = (names: readonly string[]) =>
