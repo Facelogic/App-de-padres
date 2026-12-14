@@ -1,9 +1,9 @@
 /** Mis autorizaciones: each one changes on its own, as `PUT /me` allows. */
+import { CONSENT } from '@/domain/face/face-registration';
+import type { Consents } from '@/domain/family/family';
+import { dateOf } from '@/domain/time/time';
 import { useState } from 'react';
 import { Link } from 'react-router';
-import type { Consents } from '@/domain/family/family';
-import { CONSENT } from '@/domain/face/face-registration';
-import { dateOf } from '@/domain/time/time';
 import { Screen } from '../../components/Layout';
 import { Badge, ErrorText } from '../../components/Pieces';
 import { useApp, useProfile } from '../../hooks/app-context';

@@ -1,5 +1,5 @@
-import { useState } from 'react';
 import { listOf, type Profile } from '@/domain/family/family';
+import { useState } from 'react';
 import { BellIcon, WarningIcon } from '../../components/Icons';
 import { EntryScreen, Logo } from '../../components/Layout';
 import { useApp } from '../../hooks/app-context';

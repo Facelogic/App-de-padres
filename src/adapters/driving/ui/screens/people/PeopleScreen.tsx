@@ -1,9 +1,9 @@
 /** Quién puede recoger: tutors, authorized adults and the codes made today (wireframe p. 9). */
-import { useCallback, useRef, useState } from 'react';
-import { Link } from 'react-router';
 import { listOf, type Child } from '@/domain/family/family';
 import { mergePeople, type PickupPerson } from '@/domain/family/people';
 import { fromIsoDate } from '@/domain/time/time';
+import { useCallback, useRef, useState } from 'react';
+import { Link } from 'react-router';
 import { Screen } from '../../components/Layout';
 import { Avatar, Badge, DayPlaceholder, ErrorText } from '../../components/Pieces';
 import { useApp, useProfile } from '../../hooks/app-context';

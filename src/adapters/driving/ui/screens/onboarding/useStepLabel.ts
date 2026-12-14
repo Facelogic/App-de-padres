@@ -1,7 +1,7 @@
-import { useState } from 'react';
 import { needsRegistration } from '@/domain/face/face-registration';
 import type { Profile } from '@/domain/family/family';
 import { numberedSteps, type Step } from '@/domain/onboarding/onboarding';
+import { useState } from 'react';
 import { useApp } from '../../hooks/app-context';
 
 /** "Paso 2 de 3" */
