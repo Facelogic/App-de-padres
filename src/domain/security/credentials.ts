@@ -1,23 +1,39 @@
-/** What a parent types to enter: DNI, invitation code and PIN. */
-import { isWellFormedPin } from './pin-lockout';
+/** What a parent types to enter: document, invitation code, email and password. */
 
-export const DNI_LENGTH = 8;
-export const CODE_LENGTH = 6;
+export const CODE_LENGTH = 8;
+export const MIN_PASSWORD = 8;
 
-export const onlyDigits = (text: string, max: number) => text.replace(/\D/g, '').slice(0, max);
-export const isWellFormedDni = (dni: string) => /^\d{8}$/.test(dni);
-export const isWellFormedCode = (code: string) => /^\d{6}$/.test(code);
+/** Spaces, dashes and case do not matter: "k7m2-qx9p" is "K7M2QX9P". */
+export const normalizeCode = (text: string) =>
+  text
+    .toUpperCase()
+    .replace(/[^A-Z0-9]/g, '')
+    .slice(0, CODE_LENGTH);
+
+/** "K7M2QX9P" → "K7M2-QX9P", easier to read and copy. */
+export const formatCode = (code: string) =>
+  code.length > 4 ? `${code.slice(0, 4)}-${code.slice(4)}` : code;
+
+export const isWellFormedCode = (code: string) => normalizeCode(code).length === CODE_LENGTH;
+
+/** DNI, carné de extranjería or passport: letters and digits. */
+export const normalizeDocument = (text: string) =>
+  text
+    .toUpperCase()
+    .replace(/[^A-Z0-9]/g, '')
+    .slice(0, 15);
+
+export const isWellFormedDocument = (document: string) => /^[A-Z0-9]{6,15}$/.test(document);
+
+export const isWellFormedEmail = (email: string) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim());
+
+export type PasswordProblem = 'TOO_SHORT' | 'DIFFERENT';
+
+/** The backend asks for 8 characters at least. */
+export function passwordProblem(password: string, again: string): PasswordProblem | null {
+  if (password.length < MIN_PASSWORD) return 'TOO_SHORT';
+  return password === again ? null : 'DIFFERENT';
+}
 
 /** "****8736" */
-export const maskDni = (dni: string) => `****${dni.slice(-4)}`;
-
-export type PinProblem = 'MALFORMED' | 'TOO_EASY';
-
-/** A PIN nobody should use: 111111, 123456, 654321, or part of their own DNI. */
-export function pinProblem(pin: string, dni: string): PinProblem | null {
-  if (!isWellFormedPin(pin)) return 'MALFORMED';
-  const steps = new Set([...pin].slice(1).map((d, i) => Number(d) - Number(pin[i])));
-  const [only] = steps;
-  const sequence = steps.size === 1 && only !== undefined && Math.abs(only) <= 1;
-  return sequence || dni.includes(pin) ? 'TOO_EASY' : null;
-}
+export const maskEnd = (text: string, visible = 4) => `****${text.slice(-visible)}`;

@@ -29,7 +29,7 @@ export function FaceRegistrationFlow({ profile, entryStep, onSkip, onSent }: Flo
   const { busy, error, run } = useAction();
   const [stage, setStage] = useState<Stage>('consent');
   const [authorized, setAuthorized] = useState(false);
-  const [photoInNotices, setPhotoInNotices] = useState(false);
+  const [imageUse, setImageUse] = useState(profile.consents.imageUse);
 
   const shown: Stage = stage === 'capture' && capture.status === 'done' ? 'review' : stage;
   const entry = entryStep ? `${entryStep} · ` : '';
@@ -58,7 +58,7 @@ export function FaceRegistrationFlow({ profile, entryStep, onSkip, onSent }: Flo
     run(async () => {
       const { settings } = capture;
       if (!settings) throw new Error('There is no capture.');
-      await app.face.submit(capture.progress.poses, capture.photos, photoInNotices, settings);
+      await app.face.submit(capture.progress.poses, imageUse, settings);
       await onSent();
     });
 
@@ -97,8 +97,8 @@ export function FaceRegistrationFlow({ profile, entryStep, onSkip, onSent }: Flo
         <label className="check">
           <input
             type="checkbox"
-            checked={photoInNotices}
-            onChange={(e) => setPhotoInNotices(e.target.checked)}
+            checked={imageUse}
+            onChange={(e) => setImageUse(e.target.checked)}
           />
           <span>
             <strong>Autorizo</strong> que mi foto aparezca en los avisos de salida que reciben los
@@ -106,7 +106,7 @@ export function FaceRegistrationFlow({ profile, entryStep, onSkip, onSent }: Flo
           </span>
         </label>
         <p className="small">
-          Registrar tu rostro es voluntario: sin él, recoges mostrando tu DNI. Texto versión{' '}
+          Registrar tu rostro es voluntario: sin él, recoges mostrando tu documento. Texto versión{' '}
           {CONSENT.version}, del {CONSENT.date}. Si cambia, te lo pediremos de nuevo.
         </p>
       </Screen>
@@ -165,7 +165,7 @@ export function FaceRegistrationFlow({ profile, entryStep, onSkip, onSent }: Flo
 }
 
 function Consent({ profile }: { readonly profile: Profile }) {
-  const children = profile.children.map((c) => `a ${c.firstName}`).join(' o ');
+  const children = profile.children.map((c) => `a ${c.firstName}`).join(' o ') || 'a tus hijos';
   return (
     <>
       <div>
@@ -175,18 +175,21 @@ function Consent({ profile }: { readonly profile: Profile }) {
       <dl className="consent">
         <dt>Qué guardamos</dt>
         <dd>
-          3 fotos de tu rostro y una huella facial: números calculados de esas fotos, no una imagen.
+          Una huella facial: números calculados de 3 fotos de tu rostro. Las fotos no salen de tu
+          celular.
         </dd>
         <dt>Para qué</dt>
         <dd>
           Solo para reconocerte en la puerta del {profile.school.name} cuando recojas {children}.
         </dd>
         <dt>Quién lo ve</dt>
-        <dd>El administrador del colegio que valida tu registro. No se comparte con nadie más.</dd>
+        <dd>Solo el sistema de reconocimiento del colegio. No se comparte con nadie más.</dd>
         <dt>Hasta cuándo</dt>
-        <dd>Mientras seas tutor autorizado. Si el colegio te retira o tú lo pides, se borra.</dd>
+        <dd>Mientras autorices su uso. Si retiras la autorización, se borra.</dd>
         <dt>Tus derechos</dt>
-        <dd>Ver, corregir o borrar tu rostro desde Cuenta o en la secretaría (Ley 29733).</dd>
+        <dd>
+          Borrar tu rostro desde Mi rostro, o pedir al colegio ver o corregir tus datos (Ley 29733).
+        </dd>
       </dl>
     </>
   );
@@ -299,8 +302,8 @@ function Review({
         </ul>
       </section>
       <p className="small">
-        Al enviarlas, el sistema las vuelve a revisar y el colegio las aprueba. Solo entonces la
-        puerta te reconocerá.
+        Solo se envía tu huella facial, no las fotos. El sistema la vuelve a revisar y, si está
+        bien, la puerta ya podrá reconocerte.
       </p>
     </>
   );

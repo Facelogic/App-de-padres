@@ -29,3 +29,12 @@ export function atTime(at: Instant, time: string): Instant {
   const [h = 0, m = 0] = time.split(':').map(Number);
   return startOfDay(at) + (h * 60 + m) * MS_PER_MINUTE;
 }
+
+/** "2026-12-01", as the API writes dates. */
+export const isoDateOf = (at: Instant) => {
+  const d = local(at);
+  return `${String(d.getUTCFullYear())}-${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())}`;
+};
+
+/** "2026-12-31" → "31/12/2026" */
+export const fromIsoDate = (date: string) => date.split('-').reverse().join('/');

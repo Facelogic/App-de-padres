@@ -11,16 +11,13 @@ export function PrivacyNote() {
       <dialog ref={dialog} className="dialog" aria-label="Cómo usamos tus datos">
         <h2>Cómo usamos tus datos</h2>
         <p>
-          Usamos tu nombre, DNI y celular, y los nombres de tus hijos, para avisarte cuando entran y
-          salen del colegio.
+          Usamos tu nombre, documento, correo y celular, y los nombres de tus hijos, para avisarte
+          cuando entran y salen del colegio.
         </p>
+        <p>Las fotos de las salidas son temporales: dejan de verse cuando vencen.</p>
         <p>
-          Las fotos de las salidas se borran a los 30 días. La hora y quién recogió quedan en el
-          historial.
-        </p>
-        <p>
-          Registrar tu rostro es opcional y te pedimos permiso aparte. Puedes borrarlo cuando
-          quieras (Ley 29733).
+          Registrar tu rostro es opcional y te pedimos permiso aparte. Puedes retirarlo cuando
+          quieras y se borra (Ley 29733).
         </p>
         <button type="button" className="button primary" onClick={() => dialog.current?.close()}>
           Entendido

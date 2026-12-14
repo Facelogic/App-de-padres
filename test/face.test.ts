@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { demoFaceEngine } from '@/adapters/driven/face/demo-face-engine';
 import { faceRegistration } from '@/application/face/face-registration';
-import type { FaceEngine, FaceGateway } from '@/application/ports';
+import type { AccountGateway, FaceEngine, FaceGateway } from '@/application/ports';
 import {
   assessFrame,
   discardPose,
@@ -11,7 +11,6 @@ import {
 } from '@/domain/face/face-capture';
 import type { CaptureSettings, FaceSample } from '@/domain/face/face-capture-model';
 import { CAPTURE_QUALITY, qualityScore } from '@/domain/face/quality';
-import { pinProblem } from '@/domain/security/credentials';
 
 const settings: CaptureSettings = {
   engine: { name: 'human', version: '3.3.6' },
@@ -53,7 +52,7 @@ describe('quality', () => {
 describe('capture', () => {
   it('goes through the 3 poses, and can repeat one', async () => {
     const engine = demoFaceEngine();
-    const use = faceRegistration(engine, {} as FaceGateway, { now: () => 0 });
+    const use = faceRegistration(engine, {} as FaceGateway, {} as AccountGateway);
     let progress = NO_PROGRESS;
     for (let i = 0; i < 60 && nextPose(progress.poses); i++) {
       const r = await use.analyze({} as HTMLVideoElement, progress.poses, settings);
@@ -72,7 +71,7 @@ describe('capture', () => {
       detect: async () => [face],
       similarity: () => 20,
     };
-    const use = faceRegistration(other, {} as FaceGateway, { now: () => 0 });
+    const use = faceRegistration(other, {} as FaceGateway, {} as AccountGateway);
     const quality = {
       detectionScore: 0.9,
       yaw: 18,
@@ -85,15 +84,5 @@ describe('capture', () => {
     const r = await use.analyze({} as HTMLVideoElement, poses, settings);
     expect(r.candidate).toBeNull();
     expect(r.pose?.cue).toBe('not-same-person');
-  });
-});
-
-describe('PIN', () => {
-  it('refuses the ones anybody would guess', () => {
-    for (const pin of ['111111', '123456', '654321', '415287']) {
-      expect(pinProblem(pin, '41528736')).toBe('TOO_EASY');
-    }
-    expect(pinProblem('12345', '41528736')).toBe('MALFORMED');
-    expect(pinProblem('739152', '41528736')).toBeNull();
   });
 });

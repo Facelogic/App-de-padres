@@ -4,7 +4,7 @@ import { dateOf, timeOf } from '@/domain/time/time';
 import { WarningIcon } from '../../components/Icons';
 import { Screen } from '../../components/Layout';
 import { CallLink } from '../../components/Pieces';
-import { useApp, useSession } from '../../hooks/app-context';
+import { useApp, useProfile } from '../../hooks/app-context';
 import { useToday } from '../../hooks/useToday';
 import { NotFound } from './NotFound';
 
@@ -12,7 +12,7 @@ import { NotFound } from './NotFound';
 export function AttemptScreen() {
   const { id = '' } = useParams();
   const { app } = useApp();
-  const { profile } = useSession();
+  const profile = useProfile();
   const { day, failed, reload } = useToday();
   const attempt = day?.attempts.find((a) => a.id === id);
   const unseen = attempt?.seen === false;
@@ -41,7 +41,8 @@ export function AttemptScreen() {
         <h2 className="big-title">Intento de recojo no autorizado</h2>
         <p>
           A las {timeOf(attempt.at)}, una persona no registrada intentó recoger a{' '}
-          <strong>{student.fullName}</strong>, {student.classroom}, en la {profile.school.door}.
+          <strong>{student.fullName}</strong>
+          {student.classroom ? `, ${student.classroom}` : ''}.
         </p>
         <p>
           {pickup
@@ -53,7 +54,7 @@ export function AttemptScreen() {
         <h2>Qué puedes hacer</h2>
         <ol className="steps">
           <li>Si enviaste a alguien, genera un código de recojo para esa persona.</li>
-          <li>Si no, llama al colegio para saber más.</li>
+          <li>Si no, comunícate con el colegio para saber más.</li>
         </ol>
       </section>
       <CallLink school={profile.school} className="button danger" />

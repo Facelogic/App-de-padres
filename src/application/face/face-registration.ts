@@ -19,9 +19,8 @@ import type {
   FacePose,
   FaceSample,
 } from '@/domain/face/face-capture-model';
-import { CONSENT } from '@/domain/face/face-registration';
 import { qualityScore } from '@/domain/face/quality';
-import type { Clock, FaceEngine, FaceFrame, FaceGateway, PosePhotos } from '../ports';
+import type { AccountGateway, FaceEngine, FaceFrame, FaceGateway } from '../ports';
 
 export interface FrameReport {
   readonly assessment: FrameAssessment;
@@ -52,7 +51,7 @@ function candidateOf(face: FaceSample, pose: FacePose): CapturedPose | null {
   };
 }
 
-export function faceRegistration(engine: FaceEngine, gateway: FaceGateway, clock: Clock) {
+export function faceRegistration(engine: FaceEngine, faces: FaceGateway, account: AccountGateway) {
   function poseVerdict(
     face: FaceSample,
     pose: FacePose,
@@ -73,7 +72,7 @@ export function faceRegistration(engine: FaceEngine, gateway: FaceGateway, clock
 
   return {
     async prepare(): Promise<CaptureSettings> {
-      const settings = await gateway.captureSettings();
+      const settings = await faces.captureSettings();
       if (!sameEngine(settings.engine, engine.version)) {
         throw new Error('The server expects another face engine.');
       }
@@ -105,24 +104,23 @@ export function faceRegistration(engine: FaceEngine, gateway: FaceGateway, clock
       );
     },
 
+    /** Saves the consents first: the backend needs the biometric one to take the face. */
     async submit(
       poses: CapturedPoses,
-      photos: PosePhotos,
-      photoInNotices: boolean,
+      imageUse: boolean,
       settings: CaptureSettings,
     ): Promise<void> {
       const complete = completePoses(poses);
       if (!complete) throw new Error('A pose is missing.');
-      await gateway.submit({
-        consent: { version: CONSENT.version, acceptedAt: clock.now(), photoInNotices },
+      await account.updateConsents({ biometric: true, imageUse });
+      await faces.submit({
         engine: engine.version,
         parametersVersion: settings.parametersVersion,
         poses: complete,
-        photos,
       });
     },
 
-    photos: () => gateway.photos(),
-    erase: () => gateway.erase(),
+    /** Withdrawing the consent deletes the face and its templates. */
+    erase: () => account.updateConsents({ biometric: false }),
   };
 }

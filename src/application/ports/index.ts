@@ -1,13 +1,18 @@
-/** What the app needs from the outside. The demo implements the gateways; later, the real API. */
+/** What the app needs from the outside. The demo and the HTTP adapters implement it. */
 import type {
   CaptureSettings,
   CapturedPose,
   FaceEngineVersion,
-  FacePose,
   FaceSample,
 } from '@/domain/face/face-capture-model';
-import type { FaceConsent } from '@/domain/face/face-registration';
-import type { FamilyDay, Profile } from '@/domain/family/family';
+import type { Consents, FamilyDay, Pickup, Profile } from '@/domain/family/family';
+import type {
+  DocumentType,
+  HistoryDay,
+  PickupCode,
+  PickupPerson,
+  SchoolMessage,
+} from '@/domain/family/people';
 import type { DeviceProgress, Platform } from '@/domain/onboarding/onboarding';
 import type { Instant } from '@/domain/time/time';
 import type { Result } from '../shared/result';
@@ -16,30 +21,103 @@ export interface Clock {
   now(): Instant;
 }
 
-export type EntryError =
-  { readonly kind: 'WRONG' } | { readonly kind: 'LOCKED'; readonly minutes: number };
-
-export interface SessionInfo {
-  readonly pinCreated: boolean;
-  readonly profile: Profile;
+/** Who an invitation belongs to, shown before choosing the password. */
+export interface Invitation {
+  readonly document: string;
+  readonly code: string;
+  readonly name: string;
+  readonly email: string;
+  readonly school: string;
+  readonly expiresAt: Instant;
 }
 
+/** 400: wrong document or code (5 failures void it). 410: expired, used or no longer linked. */
+export type InvitationError = 'WRONG' | 'EXPIRED';
+/** 409: there is an account with that email or document already. */
+export type AccountError = InvitationError | 'TOO_SHORT' | 'EXISTS';
+/** 401, 403 (not active, or not a guardian), 423 (locked for a while). */
+export type SignInError = 'WRONG' | 'NOT_ALLOWED' | 'LOCKED';
+
 export interface AccountGateway {
-  /** The open session, or null. */
-  current(): Promise<SessionInfo | null>;
-  /** The invitation works once. */
-  redeemInvitation(dni: string, code: string): Promise<Result<SessionInfo, EntryError>>;
-  createPin(pin: string): Promise<void>;
-  signIn(dni: string, pin: string): Promise<Result<SessionInfo, EntryError>>;
+  /** The open session's profile, or null. */
+  current(): Promise<Profile | null>;
+  validateInvitation(document: string, code: string): Promise<Result<Invitation, InvitationError>>;
+  createAccount(invitation: Invitation, password: string): Promise<Result<null, AccountError>>;
+  signIn(email: string, password: string): Promise<Result<Profile, SignInError>>;
   signOut(): Promise<void>;
+  /** Only the consents sent change. `biometric: false` deletes the face. */
+  updateConsents(change: Partial<Consents>): Promise<Profile>;
+  /** The email is also the sign-in. The document is changed only by the school. */
+  updateDetails(details: PersonalDetails): Promise<Result<Profile, DetailsError>>;
+}
+
+export interface PersonalDetails {
+  readonly name: string;
+  readonly email: string;
+  /** Null deletes it. */
+  readonly phone: string | null;
+}
+
+/** 400: malformed. 409: another account has that email. */
+export type DetailsError = 'INVALID' | 'EMAIL_TAKEN';
+
+export interface NewPerson {
+  readonly name: string;
+  readonly documentTypeId: string;
+  readonly document: string;
+  readonly email: string;
+  readonly phone: string | null;
+  readonly relationship: string;
+  /** "YYYY-MM-DD"; null: no end. */
+  readonly validUntil: string | null;
+}
+
+/** Whether the new person got an invitation code by email; NOT_NEEDED: the school knew them. */
+export type InvitationOutcome = 'SENT' | 'FAILED' | 'NOT_NEEDED';
+/** 400: malformed or wrong length. 409: already linked, or their document has another type. */
+export type AddPersonError = 'INVALID' | 'EXISTS';
+
+/** Only for the students the guardian is a tutor of (`canManage`). */
+export interface PeopleGateway {
+  documentTypes(): Promise<readonly DocumentType[]>;
+  list(studentIds: readonly string[]): Promise<readonly PickupPerson[]>;
+  add(studentId: string, person: NewPerson): Promise<Result<InvitationOutcome, AddPersonError>>;
+  /** Only authorized adults: tutors are removed by the school. */
+  remove(studentId: string, personId: string): Promise<void>;
+}
+
+export interface CodeRecipient {
+  readonly name: string;
+  readonly documentType: DocumentType;
+  readonly document: string;
+}
+
+/** 400: malformed. 403: the school does not allow it. 409: the day's limit for the student. */
+export type CodeError = 'INVALID' | 'NOT_ALLOWED' | 'LIMIT';
+
+export interface CodesGateway {
+  create(studentId: string, recipient: CodeRecipient): Promise<Result<PickupCode, CodeError>>;
+  /** The codes made on this phone that have not expired (the API keeps only their hash). */
+  mine(): Promise<readonly PickupCode[]>;
+}
+
+/** Null: the backend does not offer it yet. */
+export interface MessagesGateway {
+  list(): Promise<readonly SchoolMessage[] | null>;
+  markRead(id: string): Promise<void>;
+  /** "Enterado" */
+  acknowledge(id: string): Promise<void>;
+}
+
+export interface HistoryGateway {
+  /** The last 30 days, newest first; null: the backend does not offer it yet. */
+  days(studentId: string): Promise<readonly HistoryDay[] | null>;
 }
 
 export interface FamilyGateway {
   today(): Promise<FamilyDay>;
-  /** "Todo bien", or "Sí conozco a esta persona" after a report. */
-  confirmPickup(id: string): Promise<void>;
-  /** "No reconozco a esta persona": the school gets an urgent alert. */
-  reportPickup(id: string): Promise<void>;
+  /** "Todo bien" (true) or "No reconozco a esta persona" (false: the school gets an alert). */
+  rectify(pickup: Pickup, authorized: boolean): Promise<void>;
   markAttemptSeen(id: string): Promise<void>;
   /** "Ya voy en camino" */
   answerReminder(id: string): Promise<void>;
@@ -47,23 +125,16 @@ export interface FamilyGateway {
   subscribe(listener: () => void): () => void;
 }
 
-/** JPEG data URLs, only in memory. */
-export type PosePhotos = Readonly<Partial<Record<FacePose, string>>>;
-
 export interface FaceSubmission {
-  readonly consent: FaceConsent;
   readonly engine: FaceEngineVersion;
   readonly parametersVersion: number;
   readonly poses: readonly CapturedPose[];
-  readonly photos: PosePhotos;
 }
 
 export interface FaceGateway {
   captureSettings(): Promise<CaptureSettings>;
+  /** The guardian's own face; it replaces the one there was. */
   submit(submission: FaceSubmission): Promise<void>;
-  /** The photos sent, while they are available. */
-  photos(): Promise<PosePhotos>;
-  erase(): Promise<void>;
 }
 
 export type FaceFrame = HTMLVideoElement;
@@ -103,11 +174,9 @@ export interface Installer {
 }
 
 export interface DeviceStore {
-  /** DNI of the last person who entered on this device. */
-  lastDni(): string | null;
-  rememberDni(dni: string | null): void;
+  /** Email of the last person who entered on this device, to fill the sign-in. */
+  lastEmail(): string | null;
+  rememberEmail(email: string | null): void;
   progress(guardianId: string): DeviceProgress;
   saveProgress(guardianId: string, progress: DeviceProgress): void;
-  browserAccepted(): boolean;
-  acceptBrowser(): void;
 }

@@ -1,30 +1,35 @@
 import { useState, type FormEvent } from 'react';
-import { maskDni } from '@/domain/security/credentials';
-import { PIN_LENGTH, isWellFormedPin } from '@/domain/security/pin-lockout';
-import { DigitsField } from '../../components/Fields';
+import { isWellFormedEmail } from '@/domain/security/credentials';
+import { PasswordField, TextField } from '../../components/Fields';
 import { Logo } from '../../components/Layout';
 import { ErrorText } from '../../components/Pieces';
 import { useApp } from '../../hooks/app-context';
-import { useAction } from '../../hooks/useAction';
-import { entryErrorText } from './entry-errors';
+import { OFFLINE, SIGN_IN_ERROR } from './entry-errors';
 
 export function SignInScreen() {
   const { app } = useApp();
-  const { busy, error, run } = useAction();
-  const [pin, setPin] = useState('');
+  const [email, setEmail] = useState(() => app.ports.device.lastEmail() ?? '');
+  const [password, setPassword] = useState('');
   const [problem, setProblem] = useState<string | null>(null);
-  const dni = app.ports.device.lastDni() ?? '';
+  const [busy, setBusy] = useState(false);
 
-  const submit = (e: FormEvent) => {
+  const submit = async (e: FormEvent) => {
     e.preventDefault();
-    if (!isWellFormedPin(pin)) return setProblem(`El PIN tiene ${String(PIN_LENGTH)} números.`);
+    if (!isWellFormedEmail(email)) return setProblem('Escribe tu correo.');
+    if (!password) return setProblem('Escribe tu contraseña.');
+    setBusy(true);
     setProblem(null);
-    void run(async () => {
-      const failure = await app.signIn(dni, pin);
-      if (!failure) return;
-      setPin('');
-      setProblem(entryErrorText(failure, 'El PIN no es correcto.'));
-    });
+    try {
+      const failure = await app.signIn(email, password);
+      if (failure) {
+        setPassword('');
+        setProblem(SIGN_IN_ERROR[failure]);
+      }
+    } catch {
+      setProblem(OFFLINE);
+    } finally {
+      setBusy(false);
+    }
   };
 
   return (
@@ -34,30 +39,21 @@ export function SignInScreen() {
           <Logo />
           <div>
             <strong>Recojo Seguro</strong>
-            <span>DNI {maskDni(dni)}</span>
+            <span>Aplicación para familias</span>
           </div>
         </div>
-        <h1>Escribe tu PIN</h1>
-        <form className="form" onSubmit={submit} noValidate>
-          <DigitsField
-            label="PIN de 6 números"
-            value={pin}
-            onChange={setPin}
-            length={PIN_LENGTH}
-            secret
-            autoComplete="current-password"
-            last
-          />
-          <ErrorText>{problem ?? error}</ErrorText>
+        <h1>Ingresa a tu cuenta</h1>
+        <form className="form" onSubmit={(e) => void submit(e)} noValidate>
+          <TextField kind="email" label="Correo" value={email} onChange={setEmail} />
+          <PasswordField label="Contraseña" value={password} onChange={setPassword} last />
+          <ErrorText>{problem}</ErrorText>
           <button className="button primary" disabled={busy}>
             {busy ? 'Ingresando…' : 'Ingresar'}
           </button>
         </form>
-        <p className="small">
-          ¿Olvidaste tu PIN? Pide un código nuevo en la secretaría del colegio.
-        </p>
-        <button className="link" onClick={() => app.forgetDevice()}>
-          Usar otro DNI o un código
+        <p className="small">¿Olvidaste tu contraseña? Comunícate con el colegio.</p>
+        <button className="link" onClick={() => app.showSignIn(false)}>
+          Es mi primera vez: tengo un código
         </button>
       </main>
     </div>

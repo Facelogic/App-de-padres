@@ -2,7 +2,7 @@ import { Link, useParams } from 'react-router';
 import { MS_PER_MINUTE, atTime, dateOf, timeOf } from '@/domain/time/time';
 import { Screen } from '../../components/Layout';
 import { Badge, CallLink, ErrorText } from '../../components/Pieces';
-import { useApp, useSession } from '../../hooks/app-context';
+import { useApp, useProfile } from '../../hooks/app-context';
 import { useAction } from '../../hooks/useAction';
 import { useToday } from '../../hooks/useToday';
 import { NotFound } from './NotFound';
@@ -17,7 +17,7 @@ function elapsed(minutes: number): string {
 export function ReminderScreen() {
   const { id = '' } = useParams();
   const { app } = useApp();
-  const { profile } = useSession();
+  const profile = useProfile();
   const { day, failed, reload } = useToday();
   const { busy, error, run } = useAction();
   const reminder = day?.reminders.find((r) => r.id === id);
@@ -27,9 +27,12 @@ export function ReminderScreen() {
       <NotFound title="Aviso del colegio" day={day} failed={failed} reload={() => void reload()} />
     );
   }
-  const { student, pickup } = found;
-  const late = Math.floor((reminder.at - atTime(reminder.at, student.exitTime)) / MS_PER_MINUTE);
+  const { student, pickup, exitTime } = found;
+  const late = exitTime
+    ? Math.floor((reminder.at - atTime(reminder.at, exitTime)) / MS_PER_MINUTE)
+    : 0;
   const mine = reminder.recipients.find((r) => r.isMe);
+  const answered = mine?.answeredAt != null;
 
   return (
     <Screen
@@ -44,24 +47,25 @@ export function ReminderScreen() {
           {pickup ? `${student.firstName} ya salió` : `${student.firstName} sigue en el colegio`}
         </h2>
         <p>
-          {student.fullName}, {student.classroom}.{' '}
+          {student.fullName}
+          {student.classroom ? `, ${student.classroom}` : ''}.{' '}
           {pickup
             ? `Salió a las ${timeOf(pickup.at)} con ${pickup.by}.`
             : late > 0
-              ? `Su salida fue a las ${student.exitTime} y ya ${elapsed(late)}.`
-              : `Su salida es a las ${student.exitTime}.`}
+              ? `Su salida fue a las ${exitTime ?? ''} y ya ${elapsed(late)}.`
+              : `Su salida es a las ${exitTime ?? ''}.`}
         </p>
-        {!pickup && <p>Está con el personal de la {profile.school.door}.</p>}
+        {!pickup && <p>Está con el personal de la puerta.</p>}
       </section>
       <ErrorText>{error}</ErrorText>
       {!pickup && (
         <>
           <button
             className="button primary"
-            disabled={busy || mine?.answeredAt != null}
+            disabled={busy || answered}
             onClick={() => void run(() => app.ports.family.answerReminder(id))}
           >
-            {mine?.answeredAt != null ? 'Respondiste que ya vas' : 'Ya voy en camino'}
+            {answered ? 'Respondiste que ya vas' : 'Ya voy en camino'}
           </button>
           <Link className="button secondary" to="/codigo">
             Generar un código para otra persona

@@ -1,7 +1,10 @@
 import { useState } from 'react';
+import { SessionExpiredError } from '@/application/shared/errors';
+import { useApp } from './app-context';
 
 /** Runs one operation at a time and keeps its failure to show it. */
 export function useAction() {
+  const { app } = useApp();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   async function run(action: () => Promise<void>) {
@@ -10,8 +13,9 @@ export function useAction() {
     setError(null);
     try {
       await action();
-    } catch {
-      setError('No se pudo completar. Revisa tu internet y vuelve a intentarlo.');
+    } catch (e) {
+      if (e instanceof SessionExpiredError) await app.refresh();
+      else setError('No se pudo completar. Revisa tu internet y vuelve a intentarlo.');
     } finally {
       setBusy(false);
     }

@@ -1,17 +1,19 @@
-import type { Pickup, Student } from '@/domain/family/family';
+import type { Pickup, ValidationMethod } from '@/domain/family/family';
 
 export const collector = (p: Pickup) => (p.relationship ? `${p.by} (${p.relationship})` : p.by);
 
-export const METHOD_SHORT = {
+export const METHOD_SHORT: Readonly<Record<ValidationMethod, string>> = {
   FACE: 'rostro validado',
-  CODE: 'con un código de un solo uso',
-  DNI: 'el personal revisó su DNI',
-} as const;
+  CODE: 'con un código temporal',
+  DOCUMENT: 'el personal revisó su documento',
+  MANUAL: 'registrado por el personal de puerta',
+  ALONE: 'salió sin acompañante, autorizado',
+};
 
-export const METHOD_LONG = {
+export const METHOD_LONG: Readonly<Record<ValidationMethod, string>> = {
   FACE: 'Rostro validado por la estación',
-  CODE: 'Código de un solo uso y DNI',
-  DNI: 'DNI revisado por el personal',
-} as const;
-
-export const pronoun = (s: Student) => (s.feminine ? 'La' : 'Lo');
+  CODE: 'Código temporal y documento',
+  DOCUMENT: 'Documento revisado por el personal',
+  MANUAL: 'Registro manual del personal de puerta',
+  ALONE: 'Salida sin acompañante autorizada',
+};

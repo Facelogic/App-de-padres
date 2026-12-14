@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { SessionExpiredError } from '@/application/shared/errors';
 import type { FamilyDay } from '@/domain/family/family';
 import { useApp } from './app-context';
 
@@ -12,8 +13,9 @@ export function useToday() {
     try {
       setDay(await app.ports.family.today());
       setFailed(false);
-    } catch {
-      setFailed(true);
+    } catch (e) {
+      if (e instanceof SessionExpiredError) await app.refresh();
+      else setFailed(true);
     }
   }, [app]);
 

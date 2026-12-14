@@ -1,12 +1,12 @@
 import { Navigate, useNavigate } from 'react-router';
 import { needsRegistration } from '@/domain/face/face-registration';
-import { useApp, useSession } from '../../hooks/app-context';
+import { useApp, useProfile } from '../../hooks/app-context';
 import { FaceRegistrationFlow } from './FaceRegistrationFlow';
 
 /** Registering the face later, from Hoy or Mi rostro. */
 export function RegisterFaceScreen() {
   const { app } = useApp();
-  const { profile } = useSession();
+  const profile = useProfile();
   const navigate = useNavigate();
   if (!needsRegistration(profile.face)) return <Navigate to="/mi-rostro" replace />;
   return (

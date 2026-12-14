@@ -1,7 +1,7 @@
 import { createContext, useContext, useSyncExternalStore, type ReactNode } from 'react';
-import type { ParentsApp } from '@/application/parents-app';
-import type { SessionInfo } from '@/application/ports';
 import type { DemoControls } from '@/adapters/driven/demo/demo-backend';
+import type { ParentsApp } from '@/application/parents-app';
+import type { Profile } from '@/domain/family/family';
 
 interface AppContextValue {
   readonly app: ParentsApp;
@@ -25,9 +25,9 @@ export function useAppState() {
   return useSyncExternalStore(app.subscribe, app.getState);
 }
 
-/** The session of the screens that only exist with one. */
-export function useSession(): SessionInfo {
-  const { session } = useAppState();
-  if (!session) throw new Error('This screen needs a session.');
-  return session;
+/** The profile of the screens that only exist with a session. */
+export function useProfile(): Profile {
+  const { profile } = useAppState();
+  if (!profile) throw new Error('This screen needs a session.');
+  return profile;
 }
