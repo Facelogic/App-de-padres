@@ -58,12 +58,17 @@ export const isValidFor = (type: DocumentType | undefined, document: string) =>
 export interface PickupCode {
   readonly id: string;
   readonly studentId: string;
-  readonly code: string;
+  /** Only on the phone that made it: null for one made on another phone or by someone else. */
+  readonly code: string | null;
   readonly recipientName: string;
   readonly documentType: string;
   readonly recipientDocument: string;
   readonly createdAt: Instant;
   readonly expiresAt: Instant;
+  /** Who made it; null: this guardian. */
+  readonly requestedBy: string | null;
+  /** It can still be revoked by this guardian (tutors: any of the student's; others: their own). */
+  readonly canRevoke: boolean;
 }
 
 export const activeCodes = <T extends PickupCode>(codes: readonly T[], now: Instant): T[] =>

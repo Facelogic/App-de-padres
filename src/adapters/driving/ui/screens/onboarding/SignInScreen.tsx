@@ -5,6 +5,7 @@ import { Logo } from '../../components/Layout';
 import { ErrorText } from '../../components/Pieces';
 import { useApp } from '../../hooks/app-context';
 import { OFFLINE, SIGN_IN_ERROR } from './entry-errors';
+import { ForgotPassword } from './PasswordScreens';
 
 export function SignInScreen() {
   const { app } = useApp();
@@ -12,6 +13,9 @@ export function SignInScreen() {
   const [password, setPassword] = useState('');
   const [problem, setProblem] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [forgot, setForgot] = useState(false);
+
+  if (forgot) return <ForgotPassword email={email} onBack={() => setForgot(false)} />;
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
@@ -51,7 +55,9 @@ export function SignInScreen() {
             {busy ? 'Ingresando…' : 'Ingresar'}
           </button>
         </form>
-        <p className="small">¿Olvidaste tu contraseña? Comunícate con el colegio.</p>
+        <button className="link" disabled={busy} onClick={() => setForgot(true)}>
+          Olvidé mi contraseña
+        </button>
         <button className="link" onClick={() => app.showSignIn(false)}>
           Es mi primera vez: tengo un código
         </button>

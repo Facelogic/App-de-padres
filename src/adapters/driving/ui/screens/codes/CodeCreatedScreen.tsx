@@ -1,16 +1,26 @@
-/** The code just made, to share it with the person who will pick up (wireframe p. 11). */
-import { useCallback, useState } from 'react';
-import { Link, useParams } from 'react-router';
+/**
+ * A code that still works (wireframe p. 11): to share it with the person who will pick up, or
+ * to revoke it. Its text only shows on the phone that made it.
+ */
+import { useCallback, useRef, useState } from 'react';
+import { Link, useNavigate, useParams } from 'react-router';
+import type { RevokeError } from '@/application/ports';
 import { firstWord } from '@/domain/family/family';
 import { formatCode, maskEnd } from '@/domain/security/credentials';
 import { startOfDay, timeOf } from '@/domain/time/time';
 import { Screen } from '../../components/Layout';
-import { DayPlaceholder } from '../../components/Pieces';
+import { DayPlaceholder, ErrorText } from '../../components/Pieces';
 import { useApp, useProfile } from '../../hooks/app-context';
+import { useAction } from '../../hooks/useAction';
 import { useLoad } from '../../hooks/useLoad';
 import { validity } from './code-text';
 
 type Shared = 'idle' | 'copied' | 'failed';
+
+const REVOKE_ERROR: Readonly<Record<RevokeError, string>> = {
+  NOT_ALLOWED: 'Solo quien lo generó o un tutor puede anularlo.',
+  GONE: 'Este código ya se usó, venció o fue anulado.',
+};
 
 export function CodeCreatedScreen() {
   const { id = '' } = useParams();
@@ -19,6 +29,10 @@ export function CodeCreatedScreen() {
   const { codes, clock } = app.ports;
   const { data, failed, reload } = useLoad(useCallback(() => codes.mine(), [codes]));
   const [shared, setShared] = useState<Shared>('idle');
+  const navigate = useNavigate();
+  const dialog = useRef<HTMLDialogElement>(null);
+  const { busy, error, run } = useAction();
+  const [problem, setProblem] = useState<string | null>(null);
   const code = data?.find((c) => c.id === id);
   const now = clock.now();
 
@@ -44,10 +58,20 @@ export function CodeCreatedScreen() {
 
   const student = profile.children.find((c) => c.id === code.studentId);
   const recipient = firstWord(code.recipientName);
-  const text =
-    `Código para recoger a ${student?.fullName ?? 'mi hijo'} en ${profile.school.name}: ` +
-    `${formatCode(code.code)}. Vale ${validity(code, now)}, una sola vez. ` +
-    `Lleva tu ${code.documentType}.`;
+  const text = code.code
+    ? `Código para recoger a ${student?.fullName ?? 'mi hijo'} en ${profile.school.name}: ` +
+      `${formatCode(code.code)}. Vale ${validity(code, now)}, una sola vez. ` +
+      `Lleva tu ${code.documentType}.`
+    : '';
+
+  const revoke = () =>
+    run(async () => {
+      setProblem(null);
+      const result = await codes.revoke(code);
+      if (!result.ok) return setProblem(REVOKE_ERROR[result.error]);
+      dialog.current?.close();
+      void navigate('/quien-recoge', { replace: true });
+    });
 
   const share = async () => {
     try {
@@ -67,16 +91,27 @@ export function CodeCreatedScreen() {
   return (
     <Screen
       title="Código de recojo"
-      subtitle={`Generado ${today} a las ${timeOf(code.createdAt)}`}
+      subtitle={`Generado ${today} a las ${timeOf(code.createdAt)}${code.requestedBy ? ` por ${code.requestedBy}` : ''}`}
       back="/quien-recoge"
       tab="/codigo"
     >
-      <section className="card code-card">
-        <h2>Código de un solo uso</h2>
-        <p className="code" aria-label={code.code.split('').join(' ')}>
-          {formatCode(code.code)}
-        </p>
-      </section>
+      {code.code ? (
+        <section className="card code-card">
+          <h2>Código de un solo uso</h2>
+          <p className="code" aria-label={code.code.split('').join(' ')}>
+            {formatCode(code.code)}
+          </p>
+        </section>
+      ) : (
+        <section className="card soft">
+          <h2>El código se ve en otro celular</h2>
+          <p className="small">
+            Solo aparece en el celular donde se generó
+            {code.requestedBy ? `, el de ${firstWord(code.requestedBy)}` : ''}. Si no lo tienen,
+            anúlalo y genera otro.
+          </p>
+        </section>
+      )}
       <section className="card">
         <dl className="facts">
           <div>
@@ -100,9 +135,11 @@ export function CodeCreatedScreen() {
         En la puerta, {recipient} da este código y muestra su {code.documentType}. El personal lo
         revisa antes de entregarle a {student?.firstName ?? 'tu hijo'}.
       </p>
-      <button className="button primary" onClick={() => void share()}>
-        Compartir con {recipient}
-      </button>
+      {code.code && (
+        <button className="button primary" onClick={() => void share()}>
+          Compartir con {recipient}
+        </button>
+      )}
       {shared === 'copied' && (
         <p className="small" role="status">
           Copiado. Pégalo en un mensaje para {recipient}.
@@ -116,6 +153,32 @@ export function CodeCreatedScreen() {
       <p className="small">
         Te avisaremos cuando {student?.firstName ?? 'tu hijo'} salga, con quién y a qué hora.
       </p>
+      {code.canRevoke && (
+        <button className="button danger-outline" onClick={() => dialog.current?.showModal()}>
+          Anular código
+        </button>
+      )}
+
+      <dialog
+        ref={dialog}
+        className="dialog"
+        aria-label="Anular el código"
+        onClose={() => setProblem(null)}
+      >
+        <h2>¿Anular el código de {recipient}?</h2>
+        <p>Dejará de servir en la puerta. Si alguien más debe recoger, genera otro.</p>
+        <ErrorText>{problem ?? error}</ErrorText>
+        <button className="button danger" disabled={busy} onClick={() => void revoke()}>
+          {busy ? 'Anulando…' : 'Sí, anular'}
+        </button>
+        <button
+          className="button secondary"
+          disabled={busy}
+          onClick={() => dialog.current?.close()}
+        >
+          Cancelar
+        </button>
+      </dialog>
     </Screen>
   );
 }

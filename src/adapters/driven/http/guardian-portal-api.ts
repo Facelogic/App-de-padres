@@ -1,23 +1,30 @@
-/**
- * Every route of the parents' portal (`/api/guardian-portal`), one function each. The app's
- * gateways use them; the ones of phase 2 (people who pick up, temporary codes) are ready here.
- */
+/** Every route of the parents' portal (`/api/guardian-portal`) the app uses, one function each. */
 import type { ApiClient } from './api-client';
 import type {
+  AttemptItemDto,
   DocumentTypeDto,
   EnrollmentRequestDto,
   EnrollmentResultDto,
   FaceParametersDto,
+  HistoryItemDto,
   InvitationDto,
   LoginDto,
   MeDto,
   MeUpdateDto,
   NewGuardianDto,
   NewGuardianResultDto,
+  NotificationDto,
+  NotificationsDto,
+  PageDto,
   PickupCodeDto,
+  PickupCodeItemDto,
   PickupCodeRequestDto,
   PickupDetailDto,
+  PushKeyDto,
+  PushSubscriptionDto,
   RectifyDto,
+  RemindersDto,
+  ResetLinkDto,
   StudentGuardianDto,
   StudentLinkDto,
   StudentStatusDto,
@@ -25,6 +32,21 @@ import type {
 
 const PORTAL = '/guardian-portal';
 const id = encodeURIComponent;
+
+/** `?a=1&b=2`, without the empty values. */
+function query(params: Readonly<Record<string, string | number | undefined>>): string {
+  const pairs = Object.entries(params).filter(([, v]) => v !== undefined && v !== '');
+  return pairs.length
+    ? `?${pairs.map(([k, v]) => `${k}=${encodeURIComponent(String(v))}`).join('&')}`
+    : '';
+}
+
+/** `dateFrom` and `dateTo` ("YYYY-MM-DD", Lima, both included) and the page. */
+export interface DayRange {
+  readonly dateFrom: string;
+  readonly dateTo: string;
+  readonly pageSize: number;
+}
 
 export function guardianPortalApi(api: ApiClient) {
   return {
@@ -45,6 +67,14 @@ export function guardianPortalApi(api: ApiClient) {
         authenticating: true,
       }),
     logout: () => api.request<null>('POST', `${PORTAL}/logout`),
+    forgotPassword: (email: string) =>
+      api.request<unknown>('POST', `${PORTAL}/password/forgot`, { body: { email } }),
+    validateResetLink: (token: string) =>
+      api.request<ResetLinkDto>('POST', `${PORTAL}/password/validate`, { body: { token } }),
+    resetPassword: (token: string, password: string) =>
+      api.request<unknown>('POST', `${PORTAL}/password/reset`, {
+        body: { token, password, confirmPassword: password },
+      }),
 
     // 3. Profile
     me: () => api.request<MeDto>('GET', `${PORTAL}/me`),
@@ -77,8 +107,7 @@ export function guardianPortalApi(api: ApiClient) {
         `${PORTAL}/students/${id(studentId)}/guardians/${id(guardianId)}/enrollment`,
         { body },
       ),
-    /** Not in the portal's docs: guardians may not be allowed to read it yet. */
-    faceParameters: () => api.request<FaceParametersDto>('GET', '/face-parameters'),
+    faceParameters: () => api.request<FaceParametersDto>('GET', `${PORTAL}/face-parameters`),
 
     // 6. Student status
     status: (studentId: string) =>
@@ -97,6 +126,43 @@ export function guardianPortalApi(api: ApiClient) {
       api.request<PickupCodeDto>('POST', `${PORTAL}/students/${id(studentId)}/pickup-codes`, {
         body: request,
       }),
+    /** The last 30 days' codes, or only the `VALID` ones. Without the code itself. */
+    pickupCodes: (studentId: string, status?: 'VALID') =>
+      api.request<readonly PickupCodeItemDto[]>(
+        'GET',
+        `${PORTAL}/students/${id(studentId)}/pickup-codes${query({ status })}`,
+      ),
+    /** 403: not a tutor and someone else made it. 409: used, expired or revoked already. */
+    revokePickupCode: (studentId: string, codeId: string) =>
+      api.request<PickupCodeItemDto>(
+        'DELETE',
+        `${PORTAL}/students/${id(studentId)}/pickup-codes/${id(codeId)}`,
+      ),
+
+    // 8. Web Push
+    pushKey: () => api.request<PushKeyDto>('GET', `${PORTAL}/push/public-key`),
+    subscribePush: (subscription: PushSubscriptionDto) =>
+      api.request<{ id: string }>('POST', `${PORTAL}/push/subscriptions`, { body: subscription }),
+    unsubscribePush: (endpoint: string) =>
+      api.request<unknown>('DELETE', `${PORTAL}/push/subscriptions`, { body: { endpoint } }),
+
+    // 9. Notices, history, unauthorized attempts and reminders
+    notifications: (filters: { readonly type?: string; readonly pageSize?: number }) =>
+      api.request<NotificationsDto>('GET', `${PORTAL}/notifications${query(filters)}`),
+    markNotificationRead: (notificationId: string) =>
+      api.request<NotificationDto>('PUT', `${PORTAL}/notifications/${id(notificationId)}/read`),
+    history: (studentId: string, range: DayRange) =>
+      api.request<PageDto<HistoryItemDto>>(
+        'GET',
+        `${PORTAL}/students/${id(studentId)}/history${query({ ...range })}`,
+      ),
+    unauthorizedAttempts: (studentId: string, range: DayRange) =>
+      api.request<PageDto<AttemptItemDto>>(
+        'GET',
+        `${PORTAL}/students/${id(studentId)}/unauthorized-attempts${query({ ...range })}`,
+      ),
+    reminders: (studentId: string) =>
+      api.request<RemindersDto>('GET', `${PORTAL}/students/${id(studentId)}/reminders`),
   };
 }
 

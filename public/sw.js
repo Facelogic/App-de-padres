@@ -75,14 +75,35 @@ const showNotice = ({ title, body, url, tag }) =>
     data: { url: safePath(url) },
   });
 
+/**
+ * The screen of a notice of the server (its `data.type`): the exit, the attempt or the reminder
+ * (whose id in the app is the notice's). Anything else opens Hoy.
+ */
+const screenOf = (data, url) => {
+  const id = (value) => (typeof value === 'string' && value ? encodeURIComponent(value) : null);
+  const pickup = id(data?.pickupId);
+  const notice = id(data?.notificationId);
+  if (data?.type === 'EXIT' && pickup) return `/salida/${pickup}`;
+  if (data?.type === 'UNAUTHORIZED_ALERT' && pickup) return `/intento/${pickup}`;
+  if (data?.type === 'REMINDER' && notice) return `/recordatorio/${notice}`;
+  return data?.type ? '/' : url;
+};
+
+/** An open app reloads its day when a notice arrives. */
+const tellPages = () =>
+  self.clients
+    .matchAll({ type: 'window', includeUncontrolled: true })
+    .then((windows) => windows.forEach((w) => w.postMessage({ type: 'notice' })));
+
 self.addEventListener('push', (event) => {
   let notice = { title: 'Recojo Seguro', body: 'Tienes un aviso nuevo.', url: '/', tag: 'aviso' };
   try {
-    notice = { ...notice, ...event.data.json() };
+    const sent = event.data.json();
+    notice = { ...notice, ...sent, url: screenOf(sent.data, sent.url ?? notice.url) };
   } catch {
     // Without a readable body the generic notice is shown.
   }
-  event.waitUntil(showNotice(notice));
+  event.waitUntil(Promise.all([showNotice(notice), tellPages()]));
 });
 
 self.addEventListener('message', (event) => {

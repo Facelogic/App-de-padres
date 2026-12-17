@@ -73,31 +73,30 @@ export function ReminderScreen() {
           <CallLink school={profile.school} className="link centered" />
         </>
       )}
-      <section className="card">
-        <h2>Este aviso llegó a</h2>
-        {reminder.recipients.map((r) => (
-          <div key={r.name}>
-            <div className="row">
-              <span>
-                {r.isMe ? 'Tú, ' : ''}
-                {r.name} ({r.relationship})
-              </span>
-              <span>{timeOf(r.sentAt)}</span>
+      {reminder.recipients.length > 0 && (
+        <section className="card">
+          <h2>Este aviso llegó a</h2>
+          {reminder.recipients.map((r) => (
+            <div key={r.name}>
+              <div className="row">
+                <span>
+                  {r.isMe ? 'Tú, ' : ''}
+                  {r.name} ({r.relationship})
+                </span>
+                <span>{timeOf(r.sentAt)}</span>
+              </div>
+              {r.answeredAt !== null && (
+                <p className="answered">
+                  {r.isMe ? 'Respondiste' : 'Respondió'} a las {timeOf(r.answeredAt)}: «Ya voy en
+                  camino»
+                </p>
+              )}
             </div>
-            {r.answeredAt !== null && (
-              <p className="answered">
-                {r.isMe ? 'Respondiste' : 'Respondió'} a las {timeOf(r.answeredAt)}: «Ya voy en
-                camino»
-              </p>
-            )}
-          </div>
-        ))}
-      </section>
-      {!pickup && (
-        <p className="small">
-          Si nadie responde, el aviso se repite a las {timeOf(reminder.at + 30 * MS_PER_MINUTE)} y
-          el colegio los llamará.
-        </p>
+          ))}
+        </section>
+      )}
+      {!pickup && reminder.nextAt !== null && (
+        <p className="small">Si nadie llega, el aviso se repite a las {timeOf(reminder.nextAt)}.</p>
       )}
     </Screen>
   );

@@ -54,11 +54,14 @@ de mensajería escolar: es la confirmación de cada recojo.
   detalle de salida y rectificación, intento no autorizado y recordatorio (estos dos, solo en la
   demo).
 - Fase 2 hecha: Código de recojo, Quién puede recoger (agregar y quitar adultos), Mensajes,
-  Historial y Cuenta completa (datos, lo que guarda el colegio, autorizaciones). Mensajes e
-  Historial solo con la demo hasta que el backend los ofrezca.
-- El backend aún no ofrece: mensajes, historial, intentos no autorizados, recordatorios,
-  suscripción Web Push, teléfono del colegio, recuperación de contraseña, lista o anulación de
-  códigos, ni acceso de padres a `/api/face-parameters`.
+  Historial y Cuenta completa (datos, lo que guarda el colegio, autorizaciones).
+- Con el backend (desde su commit 51a0e17): historial (solo salidas), intentos no autorizados,
+  recordatorios, avisos Web Push, la respuesta a «¿lo reconoces?» desde cualquier celular, y la
+  lista y anulación de códigos. Mensajes del colegio sigue solo en la demo.
+- El backend aún no ofrece: mensajes del colegio a las familias, entradas en el historial,
+  respuesta «Ya voy en camino», ni teléfono del colegio.
+- Recuperar contraseña: enlace por correo (`/recuperar#token=…`, vence en 1 hora); al guardar la
+  nueva, entra con ella y se cierran las demás sesiones.
 - Los adultos que agrega un tutor reciben invitación por correo; el backend dice que no reciben
   avisos de salida.
 - El rostro del tutor queda activo al registrarlo (sin revisión del colegio). Las fotos de la

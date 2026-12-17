@@ -6,3 +6,5 @@ coverage/
 *.log
 public/models/
 *.tsbuildinfo
+
+.playwright-mcp
