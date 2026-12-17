@@ -12,6 +12,13 @@ export interface InvitationDto {
   readonly expiresAt: string;
 }
 
+/** `POST /password/validate`: whose account the recovery link is for. */
+export interface ResetLinkDto {
+  readonly name: string;
+  readonly email: string;
+  readonly expiresAt: string;
+}
+
 export interface LoginDto {
   readonly expiresAt: string;
   readonly user: {
@@ -194,11 +201,124 @@ export interface EnrollmentResultDto {
   readonly created: boolean;
 }
 
-/** `GET /api/face-parameters`: only the fields a capture uses (names as the API spells them). */
+/** `GET /guardian-portal/face-parameters`: only the fields a capture uses (names as the API spells them). */
 export interface FaceParametersDto {
   readonly version: number;
   readonly enrollHeadOn: number;
   readonly enrollMinimalLateral: number;
   readonly enrollMaximumLateral: number;
   readonly recongnitionMinimumAntiFraudStaff: number;
+}
+
+/** `{ items, pagination }`: the lists of the portal that come in pages. */
+export interface PageDto<T> {
+  readonly items: readonly T[];
+  readonly pagination: {
+    readonly page: number;
+    readonly pageSize: number;
+    readonly total: number;
+    readonly totalPages: number;
+  };
+}
+
+/** An item of `GET /students/:id/pickup-codes`: the code itself is never returned. */
+export interface PickupCodeItemDto {
+  readonly id: string;
+  readonly recipientName: string;
+  readonly recipientDocumentTypeId: string;
+  readonly recipientDocumentType: string | null;
+  readonly recipientDocument: string;
+  readonly requestedBy: { readonly guardianId: string; readonly name: string } | null;
+  readonly createdByMe: boolean;
+  readonly createdAt: string;
+  readonly expiresAt: string;
+  /** VALID, USED, EXPIRED or REVOKED. */
+  readonly status: string;
+  readonly usedAt: string | null;
+  readonly pickupId: string | null;
+  readonly canRevoke: boolean;
+}
+
+/** An item of `GET /students/:id/history`: a pickup (never a DENIED one). */
+export interface HistoryItemDto {
+  readonly pickupId: string;
+  readonly code: string;
+  /** "2026-12-11", in Lima. */
+  readonly date: string;
+  readonly time: string;
+  readonly occurredAt: string;
+  readonly status: string;
+  readonly pickedUpBy: string;
+  readonly guardianId: string | null;
+  readonly relationship: string | null;
+  /** FACE, CODE, NATIONAL_ID, MANUAL or UNACCOMPANIED. */
+  readonly method: string;
+  readonly station: { readonly id: string; readonly name: string } | null;
+  readonly photoUrl: string | null;
+  /** This guardian's answer to "¿lo reconoces?". */
+  readonly recognition: {
+    readonly answer: 'CONFIRMED' | 'DISPUTED' | null;
+    readonly answeredAt: string | null;
+  } | null;
+}
+
+/** An item of `GET /students/:id/unauthorized-attempts` (only for tutors). */
+export interface AttemptItemDto {
+  readonly pickupId: string;
+  readonly occurredAt: string;
+  readonly attemptedBy: string | null;
+  readonly method: string;
+  readonly reason: string | null;
+  readonly station: { readonly id: string; readonly name: string } | null;
+  readonly photoUrl: string | null;
+}
+
+/** `GET /students/:id/reminders?date=`: one item per reminder of the day, received or not. */
+export interface RemindersDto {
+  readonly date: string;
+  readonly settings: {
+    readonly enabled: boolean;
+    readonly intervalMinutes: number;
+    readonly total: number;
+  };
+  readonly exitTime: string | null;
+  readonly firstReminderTime: string | null;
+  readonly items: readonly {
+    readonly attemptNumber: number;
+    readonly total: number;
+    /** When it went out (to anyone). */
+    readonly sentAt: string | null;
+    readonly receivedByMe: boolean;
+    readonly notificationId: string | null;
+    readonly delivered: boolean | null;
+    readonly read: boolean | null;
+  }[];
+}
+
+/** An item of `GET /notifications`: the notices this guardian got (exits, attempts, reminders). */
+export interface NotificationDto {
+  readonly id: string;
+  /** EXIT, UNAUTHORIZED_ALERT, REMINDER or ARRIVAL. */
+  readonly type: string;
+  readonly title: string;
+  readonly body: string;
+  readonly student: { readonly id: string } | null;
+  readonly pickupId: string | null;
+  readonly attemptNumber: number | null;
+  readonly sentAt: string;
+  readonly read: boolean;
+}
+
+export type NotificationsDto = PageDto<NotificationDto> & { readonly unread: number };
+
+/** `GET /push/public-key` (public): `enabled` is false when the server has no VAPID keys. */
+export interface PushKeyDto {
+  readonly enabled: boolean;
+  readonly publicKey: string | null;
+}
+
+/** Body of `POST /push/subscriptions`: `PushSubscription.toJSON()`. */
+export interface PushSubscriptionDto {
+  readonly endpoint: string;
+  readonly keys: { readonly p256dh: string; readonly auth: string };
 }

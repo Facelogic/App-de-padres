@@ -1,6 +1,6 @@
 /**
- * System notifications through the service worker, as the server's will be. With the real
- * backend, `request` must also subscribe the device (`pushManager.subscribe`) and send it.
+ * System notifications through the service worker, as the server's are. With the real backend,
+ * `pushingNotifier` (web-push.ts) also subscribes the device when notices are allowed.
  */
 import type { Notifier } from '@/application/ports';
 

@@ -3,26 +3,33 @@ import type { FaceSubmission, Invitation, NewPerson } from '@/application/ports'
 import { captureSettings } from '@/domain/face/capture-settings';
 import type { CaptureSettings } from '@/domain/face/face-capture-model';
 import type {
+  Attempt,
   Child,
   Consents,
   Pickup,
   PickupAnswer,
   Profile,
+  Reminder,
   StudentDay,
   StudentState,
   ValidationMethod,
 } from '@/domain/family/family';
 import { firstWord } from '@/domain/family/family';
-import type { DocumentType, PickupPerson } from '@/domain/family/people';
+import type { DocumentType, HistoryDay, PickupCode, PickupPerson } from '@/domain/family/people';
+import { MS_PER_MINUTE, startOfDay, type Instant } from '@/domain/time/time';
 import type {
+  AttemptItemDto,
   DocumentTypeDto,
   EnrollmentRequestDto,
   FaceParametersDto,
+  HistoryItemDto,
   InvitationDto,
   MeDto,
   MeUpdateDto,
   NewGuardianDto,
+  PickupCodeItemDto,
   PickupDetailDto,
+  RemindersDto,
   StudentGuardianDto,
   StudentLinkDto,
   StudentStatusDto,
@@ -189,3 +196,109 @@ export const toNewGuardian = (p: NewPerson): NewGuardianDto => ({
   ...(p.phone ? { phone: p.phone } : {}),
   ...(p.validUntil ? { validUntil: p.validUntil } : {}),
 });
+
+/** A code of `GET /pickup-codes`, with its text when this phone made it. */
+export const toPickupCode = (
+  dto: PickupCodeItemDto,
+  studentId: string,
+  code: string | null,
+): PickupCode => ({
+  id: dto.id,
+  studentId,
+  code,
+  recipientName: dto.recipientName,
+  documentType: dto.recipientDocumentType ?? 'documento',
+  recipientDocument: dto.recipientDocument,
+  createdAt: Date.parse(dto.createdAt),
+  expiresAt: Date.parse(dto.expiresAt),
+  requestedBy: dto.createdByMe ? null : (dto.requestedBy?.name ?? 'otra persona'),
+  canRevoke: dto.canRevoke,
+});
+
+const ANSWERS: Readonly<Record<string, PickupAnswer>> = {
+  CONFIRMED: 'RECOGNIZED',
+  DISPUTED: 'NOT_RECOGNIZED',
+};
+
+/** What this guardian answered to "¿lo reconoces?" about a pickup, on any phone. */
+export const answerOf = (dto: HistoryItemDto): PickupAnswer | null =>
+  ANSWERS[dto.recognition?.answer ?? ''] ?? null;
+
+/**
+ * The pickups of `GET /history` → one day each, newest first. The API has no arrivals: the
+ * days come with their exit only.
+ */
+export function toHistoryDays(items: readonly HistoryItemDto[]): HistoryDay[] {
+  const days = new Map<Instant, HistoryDay>();
+  for (const item of items) {
+    const at = Date.parse(item.occurredAt);
+    const day = startOfDay(at);
+    // The newest comes first: an earlier one of the same day does not replace it.
+    if (days.has(day)) continue;
+    days.set(day, {
+      day,
+      entry: null,
+      exit: {
+        at,
+        by: item.pickedUpBy || null,
+        relationship: item.relationship,
+        pickupId: item.pickupId,
+        method: METHODS[item.method] ?? 'MANUAL',
+        photoUrl: item.photoUrl,
+      },
+    });
+  }
+  return [...days.values()].sort((a, b) => b.day - a.day);
+}
+
+export const toAttempt = (dto: AttemptItemDto, studentId: string, seen: boolean): Attempt => ({
+  id: dto.pickupId,
+  studentId,
+  at: Date.parse(dto.occurredAt),
+  seen,
+});
+
+/** The guardian who reads the app, as a reminder's recipient. */
+export interface ReminderReader {
+  readonly name: string;
+  readonly relationship: string;
+  /** When they answered "Ya voy en camino" to the reminder, on this phone. */
+  readonly answeredAt: (reminderId: string) => Instant | null;
+}
+
+/**
+ * The day's reminders → the last one that went out, or none. Its id is the notice's when this
+ * guardian got it (what the push opens), or the student's and its number otherwise.
+ */
+export function toReminder(
+  dto: RemindersDto,
+  studentId: string,
+  me: ReminderReader,
+): Reminder | null {
+  const sent = dto.items.filter((i) => i.sentAt !== null);
+  const last = sent.reduce<RemindersDto['items'][number] | null>(
+    (latest, i) => (latest && latest.attemptNumber >= i.attemptNumber ? latest : i),
+    null,
+  );
+  if (!last?.sentAt) return null;
+  const at = Date.parse(last.sentAt);
+  const id = last.notificationId ?? `${studentId}-${String(last.attemptNumber)}`;
+  return {
+    id,
+    studentId,
+    at,
+    recipients: last.receivedByMe
+      ? [
+          {
+            name: me.name,
+            relationship: me.relationship,
+            isMe: true,
+            sentAt: at,
+            answeredAt: me.answeredAt(id),
+          },
+        ]
+      : [],
+    nextAt:
+      last.attemptNumber < last.total ? at + dto.settings.intervalMinutes * MS_PER_MINUTE : null,
+  };
+}

@@ -7,6 +7,7 @@ export function DemoPanel({ demo }: { readonly demo: DemoControls }) {
   const { profile, step } = useAppState();
   const [open, setOpen] = useState(false);
   const [delayed, setDelayed] = useState(false);
+  const resetLink = open ? demo.resetLink() : null;
 
   const act = (action: () => void) => () => {
     demo.setDelay(delayed ? 10 : 0);
@@ -49,6 +50,12 @@ export function DemoPanel({ demo }: { readonly demo: DemoControls }) {
             <li>Ana, con rostro: documento 40873315, código P4WN-8RT2 (ana.rojas@correo.com)</li>
           </ul>
         )}
+        {!profile && resetLink && (
+          // The demo sends no email: this is the link it would carry.
+          <a className="button secondary" href={resetLink}>
+            Abrir el correo para recuperar la contraseña
+          </a>
+        )}
         {profile && step === 'HOME' && (
           <>
             <label className="check">
@@ -71,8 +78,8 @@ export function DemoPanel({ demo }: { readonly demo: DemoControls }) {
               <button onClick={act(() => demo.remind('sofia'))}>Sofía sin recoger</button>
             </div>
             <p className="small">
-              «Sale con código» usa el último código que generaste. El intento no autorizado, el
-              recordatorio, los mensajes y el historial todavía no existen en el backend.
+              «Sale con código» usa el último código que generaste. Los mensajes del colegio todavía
+              no existen en el backend.
             </p>
           </>
         )}

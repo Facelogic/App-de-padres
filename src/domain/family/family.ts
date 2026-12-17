@@ -81,7 +81,7 @@ export interface StudentDay {
   readonly allowed: readonly string[];
 }
 
-/** Only in the demo for now: the backend does not send these yet. */
+/** Someone not allowed tried to pick the student up and the door refused (only for tutors). */
 export interface Attempt {
   readonly id: string;
   readonly studentId: string;
@@ -101,7 +101,10 @@ export interface Reminder {
   readonly id: string;
   readonly studentId: string;
   readonly at: Instant;
+  /** Who got it, as far as the app knows (the API only says whether this guardian did). */
   readonly recipients: readonly Recipient[];
+  /** When the next one goes out if nobody picks the student up; null: it was the last. */
+  readonly nextAt: Instant | null;
 }
 
 export interface FamilyDay {

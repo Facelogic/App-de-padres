@@ -35,6 +35,35 @@ describe('entering', () => {
     const signed = await b.account.signIn('carlos.rojas@correo.com', 'unaClaveSegura');
     expect(signed.ok && signed.value.firstName).toBe('Carlos');
   });
+  it('recovers the password with the last link, once, within the hour', async () => {
+    const { b } = await register();
+    expect(await b.account.forgotPassword('nadie@correo.com')).toEqual({ ok: true, value: null });
+    expect(b.controls.resetLink()).toBeNull();
+    await b.account.forgotPassword('carlos.rojas@correo.com');
+    const first = b.controls.resetLink()?.split('token=')[1] ?? '';
+    await b.account.forgotPassword('Carlos.Rojas@correo.com ');
+    const token = b.controls.resetLink()?.split('token=')[1] ?? '';
+    expect(await b.account.validateResetLink(first)).toEqual({ ok: false, error: 'WRONG' });
+    const link = await b.account.validateResetLink(token);
+    if (!link.ok) throw new Error('link refused');
+    expect(link.value).toMatchObject({ name: 'Carlos Rojas', email: 'carlos.rojas@correo.com' });
+    expect(await b.account.resetPassword(link.value, 'corta')).toEqual({
+      ok: false,
+      error: 'TOO_SHORT',
+    });
+    expect(await b.account.resetPassword(link.value, 'otraClaveNueva')).toEqual({
+      ok: true,
+      value: null,
+    });
+    expect((await b.account.signIn('carlos.rojas@correo.com', 'unaClaveSegura')).ok).toBe(false);
+    expect((await b.account.signIn('carlos.rojas@correo.com', 'otraClaveNueva')).ok).toBe(true);
+    expect(await b.account.validateResetLink(token)).toEqual({ ok: false, error: 'EXPIRED' });
+    expect(b.controls.resetLink()).toBeNull();
+    await b.account.forgotPassword('carlos.rojas@correo.com');
+    now += 61 * MS_PER_MINUTE;
+    expect(b.controls.resetLink()).toBeNull();
+  });
+
   it('voids the invitation after 5 wrong codes', async () => {
     const b = open();
     for (let i = 0; i < 5; i++) await b.account.validateInvitation('41528736', 'AAAAAAAA');

@@ -17,8 +17,10 @@ export function useLoad<T>(load: () => Promise<T>) {
       setData(await load());
       setFailed(false);
     } catch (e) {
+      // A 401 with the session still alive (an endpoint closed to families) is a failure too:
+      // if the session did end, the app goes to the sign-in and this screen leaves.
       if (e instanceof SessionExpiredError) await app.refresh();
-      else setFailed(true);
+      setFailed(true);
     }
   }, [app, load]);
 

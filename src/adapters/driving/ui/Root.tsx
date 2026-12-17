@@ -1,16 +1,24 @@
-/** The first entry while it is not finished; then the app. A notice's path waits meanwhile. */
-import { Outlet, ScrollRestoration } from 'react-router';
+/**
+ * The first entry while it is not finished; then the app. A notice's path waits meanwhile.
+ * A password recovery link (`/recuperar#token=…`) comes first, with or without a session.
+ */
+import { Outlet, ScrollRestoration, useLocation } from 'react-router';
 import { DemoPanel } from './components/DemoPanel';
 import { useApp, useAppState } from './hooks/app-context';
 import { FaceStep } from './screens/onboarding/FaceStep';
 import { InstallScreen } from './screens/onboarding/InstallScreens';
 import { InvitationScreen } from './screens/onboarding/InvitationScreen';
 import { NoticesScreen } from './screens/onboarding/NoticesScreen';
+import { ResetPasswordScreen } from './screens/onboarding/PasswordScreens';
 import { SignInScreen } from './screens/onboarding/SignInScreen';
 
 function Current() {
   const { app } = useApp();
   const { loading, failed, profile, step } = useAppState();
+  const { pathname, hash } = useLocation();
+  const resetToken =
+    pathname === '/recuperar' ? new URLSearchParams(hash.slice(1)).get('token') : null;
+  if (resetToken) return <ResetPasswordScreen token={resetToken} />;
   if (loading) {
     return (
       <div className="screen center" role="status">

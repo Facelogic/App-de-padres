@@ -1,9 +1,11 @@
 /**
  * The composition root: which adapter plays each port.
  * - With `VITE_API_URL`, the real API; without it, the demo backend inside the browser.
+ * - With the API, allowing notices also subscribes the device to Web Push.
  */
 import { browserInstaller } from '@/adapters/driven/device/browser-installer';
 import { browserNotifier } from '@/adapters/driven/device/browser-notifier';
+import { pushingNotifier } from '@/adapters/driven/device/web-push';
 import { demoBackend, type DemoControls } from '@/adapters/driven/demo/demo-backend';
 import { demoFaceEngine } from '@/adapters/driven/face/demo-face-engine';
 import { humanFaceEngine } from '@/adapters/driven/face/human-face-engine';
@@ -15,9 +17,10 @@ import { createParentsApp, type ParentsApp } from '@/application/parents-app';
 const apiUrl = import.meta.env.VITE_API_URL?.trim() ?? '';
 const storage = window.localStorage;
 const clock = { now: () => Date.now() };
-const notifier = browserNotifier();
-const demoServer = apiUrl ? null : demoBackend(storage, clock, notifier);
-const backend = demoServer ?? httpGateways(fetchApiClient(apiUrl), storage);
+const deviceNotifier = browserNotifier();
+const http = apiUrl ? httpGateways(fetchApiClient(apiUrl), storage) : null;
+const backend = http ?? demoBackend(storage, clock, deviceNotifier);
+const notifier = http ? pushingNotifier(deviceNotifier, http.push) : deviceNotifier;
 
 export const app: ParentsApp = createParentsApp({
   account: backend.account,
@@ -36,4 +39,4 @@ export const app: ParentsApp = createParentsApp({
 
 /** The demo panel's controls; null with the real API or when it is hidden. */
 export const demo: DemoControls | null =
-  demoServer && import.meta.env.VITE_SIMULATOR !== 'false' ? demoServer.controls : null;
+  'controls' in backend && import.meta.env.VITE_SIMULATOR !== 'false' ? backend.controls : null;

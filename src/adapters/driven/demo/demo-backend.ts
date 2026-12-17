@@ -63,6 +63,10 @@ const MAX_INVITATION_FAILURES = 5;
 const MAX_SIGN_IN_FAILURES = 5;
 const SIGN_IN_LOCK = 15 * MS_PER_MINUTE;
 const CODE_TTL = 12 * 60 * MS_PER_MINUTE;
+/** `GUARDIAN_PASSWORD_RESET_TTL_MINUTES`. */
+const RESET_TTL = 60 * MS_PER_MINUTE;
+/** The school's `intervalMinutes` between pickup reminders. */
+const REMINDER_EVERY = 30 * MS_PER_MINUTE;
 /** The school's `codesPerStudentPerDay`. */
 const CODES_PER_STUDENT_PER_DAY = 2;
 const CODE_LETTERS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -134,6 +138,8 @@ export interface DemoControls {
   remind(studentId: string): void;
   /** Seconds the notices wait, to lock the phone or leave the app meanwhile. */
   setDelay(seconds: number): void;
+  /** The link of the last recovery email, while it works: the demo sends no email. */
+  resetLink(): string | null;
   reset(): void;
 }
 
@@ -165,6 +171,19 @@ export function demoBackend(
   let sequence = 0;
 
   const newId = () => `${clock.now().toString(36)}${(sequence++).toString(36)}`;
+  // Only the last link works, as in the API.
+  const lastReset = jsonSlot<{
+    readonly token: string;
+    readonly guardianId: string;
+    readonly expiresAt: Instant;
+    readonly used?: boolean;
+  } | null>(storage, 'parents.demo-reset', () => null);
+  const liveReset = (token: string) => {
+    const r = lastReset.read();
+    if (!r || r.token !== token) return fail('WRONG' as const);
+    if (r.used || clock.now() > r.expiresAt) return fail('EXPIRED' as const);
+    return ok(r);
+  };
 
   /** The wireframe's times, or a moment ago when that time has not come yet today. */
   function newDay(): DayRow {
@@ -356,6 +375,41 @@ export function demoBackend(
       await wait();
       write({ session: null });
     },
+    async forgotPassword(email) {
+      await wait();
+      if (!isWellFormedEmail(email)) return fail('INVALID');
+      const person = GUARDIANS.find((g) => detailsOf(g).email === email.trim().toLowerCase());
+      // Only accounts get a link; the answer is the same either way.
+      if (person && row(person.id).password !== null) {
+        const bytes = crypto.getRandomValues(new Uint8Array(16));
+        lastReset.write({
+          token: [...bytes].map((b) => b.toString(16).padStart(2, '0')).join(''),
+          guardianId: person.id,
+          expiresAt: clock.now() + RESET_TTL,
+        });
+      }
+      return ok(null);
+    },
+    async validateResetLink(token) {
+      await wait();
+      const live = liveReset(token);
+      if (!live.ok) return live;
+      const person = GUARDIANS.find((g) => g.id === live.value.guardianId);
+      if (!person) return fail('WRONG');
+      const { name, email } = detailsOf(person);
+      return ok({ token, name, email, expiresAt: live.value.expiresAt });
+    },
+    async resetPassword(link, password) {
+      await wait();
+      if (password.length < 8) return fail('TOO_SHORT');
+      const live = liveReset(link.token);
+      if (!live.ok) return live;
+      writeAccount(live.value.guardianId, { password, signInFailures: 0, lockedUntil: null });
+      lastReset.write({ ...live.value, used: true });
+      // Every session of the account closes.
+      if (read().session === live.value.guardianId) write({ session: null });
+      return ok(null);
+    },
     async updateConsents(change) {
       await wait();
       const { id } = me();
@@ -440,6 +494,8 @@ export function demoBackend(
             sentAt: r.at,
             answeredAt: r.answers[g.id] ?? null,
           })),
+          // The school repeats it every 30 minutes.
+          nextAt: r.at + REMINDER_EVERY,
         })),
       };
     },
@@ -619,6 +675,8 @@ export function demoBackend(
         recipientDocument: document,
         createdAt: now,
         expiresAt: now + CODE_TTL,
+        requestedBy: null,
+        canRevoke: true,
       };
       write({ codes: [...all.filter((c) => c.expiresAt > now - MS_PER_DAY), code] });
       return ok<PickupCode>(code);
@@ -630,6 +688,14 @@ export function demoBackend(
         read().codes.filter((c) => c.guardianId === person.id),
         clock.now(),
       );
+    },
+    async revoke(code) {
+      await wait();
+      const { codes: all } = read();
+      // A revoked code stops counting for the day's limit, as in the API.
+      if (!all.some((c) => c.id === code.id && c.expiresAt > clock.now())) return fail('GONE');
+      write({ codes: all.filter((c) => c.id !== code.id) });
+      return ok(null);
     },
   };
 
@@ -829,8 +895,13 @@ export function demoBackend(
     setDelay(seconds) {
       delay = seconds;
     },
+    resetLink() {
+      const r = lastReset.read();
+      return r && !r.used && clock.now() <= r.expiresAt ? `/recuperar#token=${r.token}` : null;
+    },
     reset() {
       slot.clear();
+      lastReset.clear();
     },
   };
 

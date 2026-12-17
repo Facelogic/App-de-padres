@@ -38,6 +38,20 @@ export type AccountError = InvitationError | 'TOO_SHORT' | 'EXISTS';
 /** 401, 403 (not active, or not a guardian), 423 (locked for a while). */
 export type SignInError = 'WRONG' | 'NOT_ALLOWED' | 'LOCKED';
 
+/** Whose password a recovery link changes, shown before choosing the new one. */
+export interface ResetLink {
+  readonly token: string;
+  readonly name: string;
+  readonly email: string;
+  readonly expiresAt: Instant;
+}
+
+/** 400: malformed email. 502: the email could not be sent. */
+export type ForgotError = 'INVALID' | 'NOT_SENT';
+/** 404: no such link. 410: used, expired (60 min), replaced by a newer one, or account inactive. */
+export type ResetLinkError = 'WRONG' | 'EXPIRED';
+export type ResetError = ResetLinkError | 'TOO_SHORT';
+
 export interface AccountGateway {
   /** The open session's profile, or null. */
   current(): Promise<Profile | null>;
@@ -49,6 +63,11 @@ export interface AccountGateway {
   updateConsents(change: Partial<Consents>): Promise<Profile>;
   /** The email is also the sign-in. The document is changed only by the school. */
   updateDetails(details: PersonalDetails): Promise<Result<Profile, DetailsError>>;
+  /** Sends a recovery link; the same answer whether the email has an account or not. */
+  forgotPassword(email: string): Promise<Result<null, ForgotError>>;
+  validateResetLink(token: string): Promise<Result<ResetLink, ResetLinkError>>;
+  /** Changes it, unlocks the account and closes all its sessions. */
+  resetPassword(link: ResetLink, password: string): Promise<Result<null, ResetError>>;
 }
 
 export interface PersonalDetails {
@@ -94,14 +113,24 @@ export interface CodeRecipient {
 
 /** 400: malformed. 403: the school does not allow it. 409: the day's limit for the student. */
 export type CodeError = 'INVALID' | 'NOT_ALLOWED' | 'LIMIT';
+/** 403: made by someone else and this guardian is not a tutor. 409: used, expired or revoked. */
+export type RevokeError = 'NOT_ALLOWED' | 'GONE';
 
 export interface CodesGateway {
   create(studentId: string, recipient: CodeRecipient): Promise<Result<PickupCode, CodeError>>;
-  /** The codes made on this phone that have not expired (the API keeps only their hash). */
+  /**
+   * The codes of the guardian's students that still work, newest first. The code itself only
+   * comes from the phone that made it (the API keeps its hash).
+   */
   mine(): Promise<readonly PickupCode[]>;
+  /** It stops working at the door. */
+  revoke(code: PickupCode): Promise<Result<null, RevokeError>>;
 }
 
-/** Null: the backend does not offer it yet. */
+/**
+ * The school's messages to the families. Null: the backend does not offer them yet (its
+ * `/notifications` are the app's own notices: exits, attempts and reminders).
+ */
 export interface MessagesGateway {
   list(): Promise<readonly SchoolMessage[] | null>;
   markRead(id: string): Promise<void>;
@@ -110,7 +139,7 @@ export interface MessagesGateway {
 }
 
 export interface HistoryGateway {
-  /** The last 30 days, newest first; null: the backend does not offer it yet. */
+  /** The last 30 days, newest first; null: not available. */
   days(studentId: string): Promise<readonly HistoryDay[] | null>;
 }
 

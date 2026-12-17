@@ -46,6 +46,8 @@ describe('people', () => {
       recipientDocument: '',
       createdAt,
       expiresAt,
+      requestedBy: null,
+      canRevoke: true,
     });
     expect(
       activeCodes([code('old', 1, 5), code('a', 2, 20), code('b', 3, 20)], 10).map((c) => c.id),

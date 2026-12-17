@@ -14,8 +14,9 @@ export function useAction() {
     try {
       await action();
     } catch (e) {
+      // A 401 with the session still alive is a failure too; if it did end, the sign-in shows.
       if (e instanceof SessionExpiredError) await app.refresh();
-      else setError('No se pudo completar. Revisa tu internet y vuelve a intentarlo.');
+      setError('No se pudo completar. Revisa tu internet y vuelve a intentarlo.');
     } finally {
       setBusy(false);
     }

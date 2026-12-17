@@ -5,7 +5,7 @@ import type { Instant } from '@/domain/time/time';
 import { NextIcon } from '../../components/Icons';
 import { validity } from './code-text';
 
-/** The codes made on this phone that still work. */
+/** The codes of the guardian's students that still work, made here or by someone else. */
 export function CodeList({
   codes,
   students,
@@ -28,6 +28,7 @@ export function CodeList({
               <strong>{c.recipientName}</strong>
               <span className="small block">
                 Para {name(c.studentId)} · vale {validity(c, now)}
+                {c.requestedBy ? ` · lo generó ${c.requestedBy}` : ''}
               </span>
             </span>
             <NextIcon />

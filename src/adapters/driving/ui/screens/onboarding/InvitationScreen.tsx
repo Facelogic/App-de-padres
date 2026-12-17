@@ -20,7 +20,8 @@ import { useApp } from '../../hooks/app-context';
 import { ACCOUNT_ERROR, INVITATION_ERROR, OFFLINE } from './entry-errors';
 import { PrivacyNote } from './PrivacyNote';
 
-function useSubmit() {
+/** One request at a time; what it returns (or the offline message) is the problem to show. */
+export function useSubmit() {
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   async function submit(action: () => Promise<string | null>) {
@@ -37,7 +38,7 @@ function useSubmit() {
   return { busy, problem, setProblem, submit };
 }
 
-function Brand() {
+export function Brand() {
   return (
     <div className="brand">
       <Logo />

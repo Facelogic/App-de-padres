@@ -23,6 +23,8 @@ import type {
   Notifier,
   PeopleGateway,
   PersonalDetails,
+  ResetError,
+  ResetLink,
   SignInError,
 } from './ports';
 import { SessionExpiredError } from './shared/errors';
@@ -109,6 +111,21 @@ export function createParentsApp(ports: Ports) {
       return failure ? 'WRONG' : null;
     },
     signIn,
+    forgotPassword: (email: string) => account.forgotPassword(email),
+    validateResetLink: (token: string) => account.validateResetLink(token),
+    /**
+     * Changes the password and enters with it. The change closes every session of the account
+     * (this one too); if entering fails, the sign-in waits with the email filled.
+     */
+    async resetPassword(link: ResetLink, password: string): Promise<ResetError | null> {
+      const changed = await account.resetPassword(link, password);
+      if (!changed.ok) return changed.error;
+      device.rememberEmail(link.email);
+      signInAsked = true;
+      const failure = await signIn(link.email, password).catch(() => 'WRONG' as const);
+      if (failure) set(null);
+      return null;
+    },
     async signOut() {
       await account.signOut();
       set(null);
