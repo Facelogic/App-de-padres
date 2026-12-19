@@ -44,11 +44,14 @@ export const toInvitation = (dto: InvitationDto, code: string): Invitation => ({
   expiresAt: Date.parse(dto.expiresAt),
 });
 
+/** "padre" → "Padre": the school types it as it comes, the app shows it the same way everywhere. */
+const capitalized = (text: string) => text.charAt(0).toLocaleUpperCase('es') + text.slice(1);
+
 export const toChild = (dto: StudentLinkDto): Child => ({
   id: dto.studentId,
   firstName: firstWord(dto.firstName),
   fullName: `${dto.firstName} ${dto.lastName}`.trim(),
-  relationship: dto.relationship,
+  relationship: capitalized(dto.relationship),
   canManage: dto.canManage,
 });
 
@@ -172,20 +175,26 @@ export const toPickupPerson = (
   studentId: string,
   me: string,
   status: StudentStatusDto | null,
-): PickupPerson => ({
-  id: dto.id,
-  type: dto.type === 'TUTOR' ? 'TUTOR' : 'AUTHORIZED',
-  name: dto.name,
-  relationship: dto.relationship,
-  isMe: dto.id === me,
-  document: dto.document,
-  email: dto.email,
-  validUntil: dto.validUntil ? dto.validUntil.slice(0, 10) : null,
-  expired: dto.expired,
-  hasAccount: dto.hasAccount,
-  hasFace: status?.pickupPersons.find((p) => p.guardianId === dto.id)?.hasFaceEnrollment ?? null,
-  studentIds: [studentId],
-});
+): PickupPerson => {
+  const id = dto.guardianId ?? dto.id ?? '';
+  return {
+    id,
+    type: dto.type === 'TUTOR' ? 'TUTOR' : 'AUTHORIZED',
+    name: dto.name,
+    relationship: capitalized(dto.relationship),
+    isMe: id !== '' && id === me,
+    document: dto.document,
+    email: dto.email,
+    validUntil: dto.validUntil ? dto.validUntil.slice(0, 10) : null,
+    expired: dto.expired,
+    hasAccount: dto.hasAccount,
+    hasFace:
+      dto.hasFaceEnrollment ??
+      status?.pickupPersons.find((p) => p.guardianId === id)?.hasFaceEnrollment ??
+      null,
+    studentIds: [studentId],
+  };
+};
 
 export const toNewGuardian = (p: NewPerson): NewGuardianDto => ({
   name: p.name.trim(),

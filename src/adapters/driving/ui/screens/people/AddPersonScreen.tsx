@@ -44,7 +44,11 @@ export function AddPersonScreen() {
   const [document, setDocument] = useState('');
   const [email, setEmail] = useState('');
   const [phone, setPhone] = useState('');
-  const [students, setStudents] = useState<readonly string[]>(() => managed.map((c) => c.id));
+  // With several children, none is chosen: the parent decides who this person may pick up.
+  // With one, there is nothing to choose (the list is not shown): it is that child.
+  const [students, setStudents] = useState<readonly string[]>(() =>
+    managed.length === 1 ? managed.map((c) => c.id) : [],
+  );
   const [until, setUntil] = useState('');
   const [problem, setProblem] = useState<string | null>(null);
   const [added, setAdded] = useState<Added | null>(null);

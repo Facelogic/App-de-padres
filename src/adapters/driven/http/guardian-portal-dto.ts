@@ -124,9 +124,14 @@ export interface RectifyDto {
   readonly alertId: string | null;
 }
 
-/** Same as the panel's `GET /api/students/:id/guardians`. */
+/**
+ * Same as the panel's `GET /api/students/:id/guardians`. The person is `guardianId` (backend
+ * 810c777 and later); older answers sent it as `id`.
+ */
 export interface StudentGuardianDto {
-  readonly id: string;
+  readonly guardianId?: string;
+  /** @deprecated Before backend 810c777: the person's id. */
+  readonly id?: string;
   /** "TUTOR" or "AUTHORIZED". */
   readonly type: string;
   readonly name: string;
@@ -138,6 +143,8 @@ export interface StudentGuardianDto {
   readonly validUntil: string | null;
   readonly expired: boolean;
   readonly hasAccount: boolean;
+  /** The station can recognize the person's face; absent in older answers. */
+  readonly hasFaceEnrollment?: boolean;
 }
 
 export interface NewGuardianDto {
