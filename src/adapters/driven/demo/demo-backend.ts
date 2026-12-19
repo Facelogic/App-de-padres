@@ -447,14 +447,13 @@ export function demoBackend(
     );
   };
 
-  function stateOf(studentId: string, exitTime: string, entryTime: string): StudentState {
+  /** As the API: only an entry registered today puts the student in school. */
+  function stateOf(studentId: string, exitTime: string): StudentState {
     const { day } = read();
     const now = clock.now();
     if (day.pickups.some((p) => p.studentId === studentId)) return 'PICKED_UP';
-    if (now >= atTime(now, exitTime)) return 'PENDING_PICKUP';
-    const arrived = day.arrivals[studentId];
-    const start = Math.min(atTime(now, entryTime), arrived ?? Infinity);
-    return now >= start ? 'IN_SCHOOL' : 'OUT_OF_SCHEDULE';
+    if (day.arrivals[studentId] === undefined) return 'OUT_OF_SCHEDULE';
+    return now >= atTime(now, exitTime) ? 'PENDING_PICKUP' : 'IN_SCHOOL';
   }
 
   const family: FamilyGateway = {
@@ -470,7 +469,7 @@ export function demoBackend(
           const arrived = day.arrivals[student.id];
           return {
             student: { ...student, classroom, relationship: person.relationship, canManage: true },
-            state: stateOf(student.id, exitTime, entryTime),
+            state: stateOf(student.id, exitTime),
             entryTime,
             exitTime,
             arrivalTime: arrived === undefined ? null : timeOf(arrived),

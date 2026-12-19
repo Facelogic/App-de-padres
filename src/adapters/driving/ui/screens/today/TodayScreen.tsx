@@ -90,10 +90,19 @@ const STATE_BADGE = {
   PENDING_PICKUP: { tone: 'notice', text: 'Por recoger' },
 } as const;
 
+const NO_ENTRY_BADGE = { tone: 'gray', text: 'Sin ingreso hoy' } as const;
+
 function StudentCard({ day }: { readonly day: StudentDay }) {
   const { student, arrivalTime, exitTime, pickup, state } = day;
   const arrived = arrivalTime ? `Entró a las ${arrivalTime}.` : '';
-  const badge = state === 'PICKED_UP' ? null : STATE_BADGE[state];
+  // The API says OUT_OF_SCHEDULE whenever there is no entry today: on a day with classes (it has
+  // an exit time) that is not "out of schedule" but an entry not registered yet.
+  const badge =
+    state === 'PICKED_UP'
+      ? null
+      : state === 'OUT_OF_SCHEDULE' && exitTime
+        ? NO_ENTRY_BADGE
+        : STATE_BADGE[state];
   return (
     <section className="card">
       <div className="person">
@@ -134,7 +143,7 @@ function StudentCard({ day }: { readonly day: StudentDay }) {
               ? 'Hoy no tiene clases.'
               : `${arrived || 'Hoy aún no registra entrada.'} ${exitTime ? `Su salida es a las ${exitTime}.` : ''}`}
           </p>
-          {day.allowed.length > 0 && state !== 'OUT_OF_SCHEDULE' && (
+          {day.allowed.length > 0 && (state !== 'OUT_OF_SCHEDULE' || exitTime) && (
             <p className="small">
               Pueden recoger a {student.firstName}: {listOf(day.allowed)}.
             </p>
