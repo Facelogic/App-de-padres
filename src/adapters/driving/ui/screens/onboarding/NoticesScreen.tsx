@@ -14,6 +14,9 @@ export function NoticesScreen({ profile }: { readonly profile: Profile }) {
   const [permission, setPermission] = useState(() => notifier.permission());
   const blocked = permission === 'denied' || permission === 'unsupported';
   const done = () => app.answer({ noticesAnswered: true });
+  // The preview speaks of their own child and of them, as the real notice will.
+  const child = profile.children[0];
+  const several = profile.children.length > 1;
 
   const activate = () =>
     run(async () => {
@@ -47,8 +50,9 @@ export function NoticesScreen({ profile }: { readonly profile: Profile }) {
     >
       <h1>Activa los avisos</h1>
       <p className="lead">
-        Te avisaremos cuando {listOf(profile.children.map((c) => c.firstName))} entren y salgan del
-        colegio. La foto de quien los recoge la ves dentro de la app.
+        Te avisaremos cuando {listOf(profile.children.map((c) => c.firstName))}{' '}
+        {several ? 'entren y salgan' : 'entre y salga'} del colegio. La foto de quien{' '}
+        {several ? 'los recoge' : 'lo recoge'} la ves dentro de la app.
       </p>
       <p className="small">Así te llegará, aunque la app esté cerrada:</p>
       <div className="notice-preview">
@@ -56,9 +60,12 @@ export function NoticesScreen({ profile }: { readonly profile: Profile }) {
         <div>
           <small>RECOJO SEGURO · ahora</small>
           <p>
-            <strong>Lucas salió del colegio</strong>
+            <strong>{child?.firstName ?? 'Tu hijo'} salió del colegio</strong>
           </p>
-          <p className="small">13:34. Recogido por Ana Rojas (Madre). Toca para ver la foto.</p>
+          <p className="small">
+            13:34. Recogido por {profile.name}
+            {child?.relationship ? ` (${child.relationship})` : ''}. Toca para ver la foto.
+          </p>
         </div>
       </div>
       {!blocked && (

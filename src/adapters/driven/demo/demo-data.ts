@@ -66,9 +66,9 @@ export const GUARDIANS: readonly DemoGuardian[] = [
 ];
 
 export const DOCUMENT_TYPES: readonly DocumentType[] = [
-  { id: 'dni', name: 'DNI', length: 8 },
-  { id: 'ce', name: 'Carné de extranjería', length: 9 },
-  { id: 'pasaporte', name: 'Pasaporte', length: null },
+  { id: 'dni', name: 'DNI', minLength: 8, maxLength: 8 },
+  { id: 'ce', name: 'Carné de extranjería', minLength: 6, maxLength: 12 },
+  { id: 'pasaporte', name: 'Pasaporte', minLength: 6, maxLength: 12 },
 ];
 
 /** An adult the school enrolled at its office, with the tutors' written authorization. */

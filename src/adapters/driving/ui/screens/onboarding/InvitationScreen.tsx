@@ -17,10 +17,10 @@ import { ShieldIcon } from '../../components/Icons';
 import { Logo } from '../../components/Layout';
 import { ErrorText } from '../../components/Pieces';
 import { useApp } from '../../hooks/app-context';
-import { ACCOUNT_ERROR, INVITATION_ERROR, OFFLINE } from './entry-errors';
+import { ACCOUNT_ERROR, INVITATION_ERROR, failureText } from './entry-errors';
 import { PrivacyNote } from './PrivacyNote';
 
-/** One request at a time; what it returns (or the offline message) is the problem to show. */
+/** One request at a time; what it returns (or why it failed) is the problem to show. */
 export function useSubmit() {
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
@@ -29,8 +29,8 @@ export function useSubmit() {
     setBusy(true);
     try {
       setProblem(await action());
-    } catch {
-      setProblem(OFFLINE);
+    } catch (e) {
+      setProblem(failureText(e));
     } finally {
       setBusy(false);
     }
@@ -59,7 +59,10 @@ export function InvitationScreen() {
 
   const check = (e: FormEvent) => {
     e.preventDefault();
-    if (!isWellFormedDocument(document)) return setProblem('Escribe tu número de documento.');
+    if (!document) return setProblem('Escribe tu número de documento.');
+    if (!isWellFormedDocument(document)) {
+      return setProblem('Revisa tu número de documento: tiene de 6 a 15 letras y números.');
+    }
     if (!isWellFormedCode(code)) return setProblem('El código tiene 8 letras y números.');
     void submit(async () => {
       const result = await app.validateInvitation(document, code);

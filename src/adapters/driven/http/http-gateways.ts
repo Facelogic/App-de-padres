@@ -64,9 +64,13 @@ export function httpGateways(client: ApiClient, storage: Storage, now = () => Da
   /** The server drops subscriptions that expire: each entry sends this device's again. */
   const keepPush = () => void push.enable().catch(() => false);
 
+  /**
+   * `GET /me` first: without a session it is the only call (one 401, not two); with one, the
+   * students follow.
+   */
   async function profile(): Promise<Profile> {
-    const [me, students] = await Promise.all([api.me(), api.students()]);
-    return toProfile(me, students);
+    const me = await api.me();
+    return toProfile(me, await api.students());
   }
 
   /** From `days` days ago to today, in Lima, as the lists of the API filter them. */

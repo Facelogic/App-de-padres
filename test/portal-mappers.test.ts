@@ -1,6 +1,6 @@
 /** The answers of the parents' portal, as the backend sends them now (QA 2026-12-19). */
 import { describe, expect, it } from 'vitest';
-import { toPickupPerson } from '@/adapters/driven/http/guardian-portal-mappers';
+import { toDocumentType, toPickupPerson } from '@/adapters/driven/http/guardian-portal-mappers';
 import type { StudentGuardianDto } from '@/adapters/driven/http/guardian-portal-dto';
 
 const BASE = {
@@ -30,5 +30,18 @@ describe('GET /guardian-portal/students/:id/guardians → a person', () => {
 
   it('shows the relationship with a capital, as the school may type it either way', () => {
     expect(toPickupPerson({ ...BASE, guardianId: 'g1', relationship: 'padre' }, 's1', 'g1', null).relationship).toBe('Padre');
+  });
+});
+
+describe('document types', () => {
+  it('read the range of minSize and maxSize, or the old size', () => {
+    expect(toDocumentType({ id: 'p', name: 'Pasaporte', minSize: 6, maxSize: 12, size: 12 })).toEqual({
+      id: 'p',
+      name: 'Pasaporte',
+      minLength: 6,
+      maxLength: 12,
+    });
+    expect(toDocumentType({ id: 'd', name: 'DNI', size: 8 })).toMatchObject({ minLength: 8, maxLength: 8 });
+    expect(toDocumentType({ id: 'x', name: 'Otro' })).toMatchObject({ minLength: null, maxLength: null });
   });
 });

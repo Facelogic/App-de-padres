@@ -1,5 +1,14 @@
 import { describe, expect, it } from 'vitest';
-import { activeCodes, isValidFor, mergePeople, type PickupPerson } from '@/domain/family/people';
+import {
+  activeCodes,
+  documentNounOf,
+  isValidFor,
+  lengthRuleOf,
+  mergePeople,
+  type PickupPerson,
+} from '@/domain/family/people';
+import { failureText, OFFLINE, SERVER_FAILED } from '@/adapters/driving/ui/screens/onboarding/entry-errors';
+import { ApiError, OfflineError } from '@/application/shared/errors';
 
 const person = (id: string, change: Partial<PickupPerson> = {}): PickupPerson => ({
   id,
@@ -31,9 +40,16 @@ describe('people', () => {
     expect(merged.at(-1)).toMatchObject({ studentIds: ['a', 'b'], hasFace: true });
   });
   it('checks the document by the length of its type', () => {
-    expect(isValidFor({ id: 'dni', name: 'DNI', length: 8 }, '4123456')).toBe(false);
-    expect(isValidFor({ id: 'dni', name: 'DNI', length: 8 }, '41234567')).toBe(true);
-    expect(isValidFor({ id: 'p', name: 'Pasaporte', length: null }, 'AB12345')).toBe(true);
+    const dni = { id: 'dni', name: 'DNI', minLength: 8, maxLength: 8 };
+    const passport = { id: 'p', name: 'Pasaporte', minLength: 6, maxLength: 12 };
+    expect(isValidFor(dni, '4123456')).toBe(false);
+    expect(isValidFor(dni, '41234567')).toBe(true);
+    expect(isValidFor(passport, 'AB1234')).toBe(true);
+    expect(isValidFor(passport, 'AB123')).toBe(false);
+    expect(isValidFor(passport, 'AB1234567890X')).toBe(false);
+    expect(isValidFor({ id: 'x', name: 'Otro', minLength: null, maxLength: null }, 'AB12345')).toBe(true);
+    expect(lengthRuleOf(dni)).toBe('8 caracteres');
+    expect(lengthRuleOf(passport)).toBe('de 6 a 12 caracteres');
     expect(isValidFor(undefined, '41234567')).toBe(false);
   });
   it('keeps only the codes that have not expired, newest first', () => {
@@ -52,5 +68,22 @@ describe('people', () => {
     expect(
       activeCodes([code('old', 1, 5), code('a', 2, 20), code('b', 3, 20)], 10).map((c) => c.id),
     ).toEqual(['b', 'a']);
+  });
+});
+
+describe('words of the forms', () => {
+  it('names the document type inside a sentence, keeping acronyms', () => {
+    const type = (name: string) => ({ id: name, name, minLength: null, maxLength: null });
+    expect(documentNounOf(type('Pasaporte'))).toBe('pasaporte');
+    expect(documentNounOf(type('Carnet de Extranjería'))).toBe('carnet de Extranjería');
+    expect(documentNounOf(type('DNI'))).toBe('DNI');
+    expect(documentNounOf(type('CE'))).toBe('CE');
+    expect(documentNounOf(undefined)).toBe('documento');
+  });
+
+  it('tells no internet from a server failure', () => {
+    expect(failureText(new OfflineError())).toBe(OFFLINE);
+    expect(failureText(new ApiError(500, 'Error interno'))).toBe(SERVER_FAILED);
+    expect(failureText(new Error('x'))).toBe(SERVER_FAILED);
   });
 });

@@ -168,7 +168,7 @@ describe('phase 2', () => {
     await b.account.signIn('carlos.rojas@correo.com', 'unaClaveSegura');
     return b;
   };
-  const dni = { id: 'dni', name: 'DNI', length: 8 };
+  const dni = { id: 'dni', name: 'DNI', minLength: 8, maxLength: 8 };
 
   it('adds an adult who can then pick up, and removes them', async () => {
     const b = await entered();

@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { SessionExpiredError } from '@/application/shared/errors';
+import { OfflineError, SessionExpiredError } from '@/application/shared/errors';
 import { useApp } from './app-context';
 
 /** Runs one operation at a time and keeps its failure to show it. */
@@ -16,7 +16,11 @@ export function useAction() {
     } catch (e) {
       // A 401 with the session still alive is a failure too; if it did end, the sign-in shows.
       if (e instanceof SessionExpiredError) await app.refresh();
-      setError('No se pudo completar. Revisa tu internet y vuelve a intentarlo.');
+      setError(
+        e instanceof OfflineError
+          ? 'No se pudo completar. Revisa tu internet y vuelve a intentarlo.'
+          : 'No se pudo completar: algo falló en el servidor. Vuelve a intentarlo en unos minutos.',
+      );
     } finally {
       setBusy(false);
     }
