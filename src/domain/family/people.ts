@@ -46,13 +46,45 @@ export function mergePeople(lists: readonly (readonly PickupPerson[])[]): Pickup
 export interface DocumentType {
   readonly id: string;
   readonly name: string;
-  /** Exact length, when the type has one (DNI: 8). */
-  readonly length: number | null;
+  /** Fewest characters (DNI: 8, passport: 6); null when the type has no rule. */
+  readonly minLength: number | null;
+  /** Most characters (DNI: 8, passport: 12); null when the type has no rule. */
+  readonly maxLength: number | null;
 }
 
-export const isValidFor = (type: DocumentType | undefined, document: string) =>
-  type !== undefined &&
-  (type.length ? document.length === type.length : /^[A-Z0-9]{6,15}$/.test(document));
+/**
+ * The type's name inside a sentence: "Su pasaporte", "El carnet de extranjería". An acronym
+ * (DNI, CE) stays as it is.
+ */
+export function documentNounOf(type: DocumentType | undefined): string {
+  const name = type?.name.trim() ?? '';
+  if (!name) return 'documento';
+  const first = name.split(/\s+/)[0] ?? '';
+  if (first.length > 1 && first === first.toUpperCase()) return name;
+  return `${name.charAt(0).toLowerCase()}${name.slice(1)}`;
+}
+
+/** The type's length rule, or null without one: "8 caracteres", "de 6 a 12 caracteres". */
+export function lengthRuleOf(type: DocumentType | undefined): string | null {
+  if (!type?.maxLength) return null;
+  const min = type.minLength && type.minLength <= type.maxLength ? type.minLength : type.maxLength;
+  return min === type.maxLength
+    ? `${String(min)} caracteres`
+    : `de ${String(min)} a ${String(type.maxLength)} caracteres`;
+}
+
+/** The rule as the help under the field: "8 caracteres.", "De 6 a 12 caracteres."; undefined without one. */
+export function lengthHelpOf(type: DocumentType | undefined): string | undefined {
+  const rule = lengthRuleOf(type);
+  return rule ? `${rule.charAt(0).toUpperCase()}${rule.slice(1)}.` : undefined;
+}
+
+export function isValidFor(type: DocumentType | undefined, document: string): boolean {
+  if (type === undefined) return false;
+  if (!type.maxLength) return /^[A-Z0-9]{6,15}$/.test(document);
+  const min = type.minLength && type.minLength <= type.maxLength ? type.minLength : type.maxLength;
+  return document.length >= min && document.length <= type.maxLength;
+}
 
 /** A code for one person, valid for 12 hours. The server keeps only its hash. */
 export interface PickupCode {

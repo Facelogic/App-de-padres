@@ -2,7 +2,7 @@
 import { useCallback, useState, type FormEvent } from 'react';
 import { useNavigate } from 'react-router';
 import type { CodeError } from '@/application/ports';
-import { isValidFor } from '@/domain/family/people';
+import { documentNounOf, isValidFor, lengthHelpOf, lengthRuleOf } from '@/domain/family/people';
 import { normalizeDocument } from '@/domain/security/credentials';
 import { SelectField, TextField } from '../../components/Fields';
 import { Screen } from '../../components/Layout';
@@ -43,8 +43,8 @@ export function CodeScreen() {
     if (!name.trim()) return setProblem('Escribe el nombre y apellido de quien recoge.');
     if (!type || !isValidFor(type, document)) {
       return setProblem(
-        type?.length
-          ? `El ${type.name} debe tener ${String(type.length)} caracteres.`
+        type && lengthRuleOf(type)
+          ? `El ${documentNounOf(type)} debe tener ${lengthRuleOf(type) ?? ''}.`
           : 'Revisa el documento.',
       );
     }
@@ -99,7 +99,15 @@ export function CodeScreen() {
             value={name}
             onChange={setName}
           />
-          <SelectField label="Tipo de documento" value={type?.id ?? ''} onChange={setTypeId}>
+          <SelectField
+            label="Tipo de documento"
+            value={type?.id ?? ''}
+            onChange={(id) => {
+              setTypeId(id);
+              // The length error was about the other type.
+              setProblem(null);
+            }}
+          >
             {types.data.map((t) => (
               <option key={t.id} value={t.id}>
                 {t.name}
@@ -108,11 +116,11 @@ export function CodeScreen() {
           </SelectField>
           <TextField
             kind="document"
-            label={`Su ${type?.name ?? 'documento'}`}
+            label={`Su ${documentNounOf(type)}`}
             value={document}
             onChange={setDocument}
             normalize={normalizeDocument}
-            help={type?.length ? `${String(type.length)} caracteres.` : undefined}
+            help={lengthHelpOf(type)}
             last
           />
           <ErrorText>{problem ?? error}</ErrorText>

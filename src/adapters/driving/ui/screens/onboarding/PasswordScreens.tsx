@@ -10,7 +10,7 @@ import { isWellFormedEmail, passwordProblem } from '@/domain/security/credential
 import { PasswordField, TextField } from '../../components/Fields';
 import { ErrorText } from '../../components/Pieces';
 import { useApp } from '../../hooks/app-context';
-import { ACCOUNT_ERROR, FORGOT_ERROR, OFFLINE, RESET_LINK_ERROR } from './entry-errors';
+import { ACCOUNT_ERROR, FORGOT_ERROR, RESET_LINK_ERROR, failureText } from './entry-errors';
 import { Brand, useSubmit } from './InvitationScreen';
 
 /** "Olvidé mi contraseña": the email, then "Revisa tu correo". */
@@ -105,8 +105,8 @@ export function ResetPasswordScreen({ token }: { readonly token: string }) {
             : { state: 'invalid', message: RESET_LINK_ERROR[result.error] },
         );
       },
-      () => {
-        if (current) setChecked({ state: 'invalid', message: OFFLINE });
+      (e: unknown) => {
+        if (current) setChecked({ state: 'invalid', message: failureText(e) });
       },
     );
     return () => {

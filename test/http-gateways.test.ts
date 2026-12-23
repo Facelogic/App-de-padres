@@ -253,6 +253,8 @@ describe('account', () => {
       [`GET ${P}/students`]: [401, {}],
     });
     expect(await api.account.current()).toBeNull();
+    // Only /me: no second 401 for the students.
+    expect(api.calls.map((c) => c.url)).toEqual([`${P}/me`]);
   });
 
   it('sends only the consents that change', async () => {
@@ -625,7 +627,7 @@ describe('phase 2 screens', () => {
         },
       ]),
     });
-    const dni = { id: 't1', name: 'DNI', length: 8 };
+    const dni = { id: 't1', name: 'DNI', minLength: 8, maxLength: 8 };
     const made = await api.codes.create('st1', {
       name: 'Rosa',
       documentType: dni,

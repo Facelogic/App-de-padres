@@ -1,7 +1,7 @@
 /** A tutor adds an adult who may pick the students up; they get an invitation by email. */
 import type { AddPersonError, InvitationOutcome } from '@/application/ports';
 import { firstWord, listOf } from '@/domain/family/family';
-import { isValidFor } from '@/domain/family/people';
+import { documentNounOf, isValidFor, lengthHelpOf, lengthRuleOf } from '@/domain/family/people';
 import { isWellFormedEmail, normalizeDocument } from '@/domain/security/credentials';
 import { isoDateOf } from '@/domain/time/time';
 import { useCallback, useState, type FormEvent } from 'react';
@@ -62,8 +62,8 @@ export function AddPersonScreen() {
     if (!name.trim()) return 'Escribe su nombre y apellido.';
     if (!relationship.trim()) return 'Escribe qué es de tus hijos: abuela, tío, vecina…';
     if (!type || !isValidFor(type, document)) {
-      return type?.length
-        ? `El ${type.name} debe tener ${String(type.length)} caracteres.`
+      return type && lengthRuleOf(type)
+        ? `El ${documentNounOf(type)} debe tener ${lengthRuleOf(type) ?? ''}.`
         : 'Revisa el documento.';
     }
     if (!isWellFormedEmail(email)) return 'Revisa el correo: le enviaremos su código ahí.';
@@ -141,7 +141,15 @@ export function AddPersonScreen() {
             value={relationship}
             onChange={setRelationship}
           />
-          <SelectField label="Tipo de documento" value={type?.id ?? ''} onChange={setTypeId}>
+          <SelectField
+            label="Tipo de documento"
+            value={type?.id ?? ''}
+            onChange={(id) => {
+              setTypeId(id);
+              // The length error was about the other type.
+              setProblem(null);
+            }}
+          >
             {types.data.map((t) => (
               <option key={t.id} value={t.id}>
                 {t.name}
@@ -150,11 +158,11 @@ export function AddPersonScreen() {
           </SelectField>
           <TextField
             kind="document"
-            label={`Su ${type?.name ?? 'documento'}`}
+            label={`Su ${documentNounOf(type)}`}
             value={document}
             onChange={setDocument}
             normalize={normalizeDocument}
-            help={type?.length ? `${String(type.length)} caracteres.` : undefined}
+            help={lengthHelpOf(type)}
           />
           <TextField
             kind="email"

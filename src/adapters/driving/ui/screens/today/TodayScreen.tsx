@@ -148,6 +148,12 @@ function StudentCard({ day }: { readonly day: StudentDay }) {
               Pueden recoger a {student.firstName}: {listOf(day.allowed)}.
             </p>
           )}
+          {/* The past days, also before today's exit. */}
+          <div className="links">
+            <Link className="link" to={`/historial?alumno=${student.id}`}>
+              Historial
+            </Link>
+          </div>
         </>
       )}
     </section>

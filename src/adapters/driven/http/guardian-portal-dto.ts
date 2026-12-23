@@ -179,10 +179,14 @@ export interface PickupCodeDto {
   readonly expiresAt: string;
 }
 
+/** `GET /document-types`: the length goes as minSize/maxSize; `size` (the maximum) is the old field. */
 export interface DocumentTypeDto {
   readonly id: string;
   readonly name: string;
-  readonly length?: number | null;
+  readonly minSize?: number | null;
+  readonly maxSize?: number | null;
+  /** @deprecated The maximum; use maxSize. */
+  readonly size?: number | null;
 }
 
 export interface EnrollmentRequestDto {

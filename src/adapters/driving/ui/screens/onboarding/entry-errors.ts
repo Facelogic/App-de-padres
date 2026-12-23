@@ -36,4 +36,10 @@ export const RESET_LINK_ERROR: Readonly<Record<ResetLinkError, string>> = {
     'Este enlace ya no sirve: vence a la hora, sirve una sola vez y solo vale el último que pediste.',
 };
 
+import { OfflineError } from '@/application/shared/errors';
+
 export const OFFLINE = 'No pudimos conectarnos. Revisa tu internet y vuelve a intentarlo.';
+export const SERVER_FAILED = 'Algo falló en el servidor. Vuelve a intentarlo en unos minutos.';
+
+/** An unexpected failure in words: no answer is the internet; an error answer is the server. */
+export const failureText = (e: unknown) => (e instanceof OfflineError ? OFFLINE : SERVER_FAILED);

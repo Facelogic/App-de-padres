@@ -166,7 +166,8 @@ export const toEnrollmentRequest = (s: FaceSubmission): EnrollmentRequestDto => 
 export const toDocumentType = (dto: DocumentTypeDto): DocumentType => ({
   id: dto.id,
   name: dto.name,
-  length: dto.length ?? null,
+  minLength: dto.minSize ?? dto.maxSize ?? dto.size ?? null,
+  maxLength: dto.maxSize ?? dto.size ?? null,
 });
 
 /** A guardian of the student; whether they have a face comes from the student's status. */

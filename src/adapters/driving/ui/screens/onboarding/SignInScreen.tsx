@@ -4,7 +4,7 @@ import { PasswordField, TextField } from '../../components/Fields';
 import { Logo } from '../../components/Layout';
 import { ErrorText } from '../../components/Pieces';
 import { useApp } from '../../hooks/app-context';
-import { OFFLINE, SIGN_IN_ERROR } from './entry-errors';
+import { SIGN_IN_ERROR, failureText } from './entry-errors';
 import { ForgotPassword } from './PasswordScreens';
 
 export function SignInScreen() {
@@ -29,8 +29,8 @@ export function SignInScreen() {
         setPassword('');
         setProblem(SIGN_IN_ERROR[failure]);
       }
-    } catch {
-      setProblem(OFFLINE);
+    } catch (e) {
+      setProblem(failureText(e));
     } finally {
       setBusy(false);
     }
