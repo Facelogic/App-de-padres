@@ -64,7 +64,14 @@ function Day({
               </div>
             ) : (
               <div className="moment">
-                <strong>Aún no sale</strong>
+                {day.day === startOfDay(now) ? (
+                  <strong>Aún no sale</strong>
+                ) : (
+                  <>
+                    <strong>Salida sin registrar</strong>
+                    <p className="small">El colegio no anotó la hora ni quién recogió.</p>
+                  </>
+                )}
               </div>
             )}
           </>
@@ -117,7 +124,9 @@ export function HistoryScreen() {
       ) : data.length === 0 ? (
         <section className="card soft">
           <h2>Sin registros</h2>
-          <p className="small">Aquí verás cada salida de los últimos 30 días: a qué hora y con quién.</p>
+          <p className="small">
+            Aquí verás cada entrada y salida de los últimos 30 días: a qué hora y con quién.
+          </p>
         </section>
       ) : (
         <ul className="stack">

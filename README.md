@@ -50,11 +50,11 @@ Con `VITE_DEMO_FACE=true` la captura usa un rostro simulado, para recorrerla sin
 | Ingreso y salida | `POST /login`, `POST /logout`, `GET /me` |
 | Recuperar contraseña | «Olvidé mi contraseña» → `POST /password/forgot`; el enlace del correo (`/recuperar#token=…`) → `POST /password/validate` y `POST /password/reset`, y entra con la nueva |
 | Cuenta y consentimientos | `PUT /me` (retirar el biométrico borra el rostro) |
-| Hoy | `GET /students`, `GET /students/:id/status`, `GET /students/:id/status/detail`, `GET /students/:id/history?dateFrom=hoy` (la respuesta a "¿lo reconoces?" dada en otro celular), `GET /students/:id/unauthorized-attempts?dateFrom=hoy` (solo tutores), `GET /students/:id/reminders` |
+| Hoy | `GET /students`, `GET /students/:id/status` (trae la respuesta a "¿lo reconoces?" en `pickup.recognition`), `GET /students/:id/status/detail`, `GET /students/:id/unauthorized-attempts?dateFrom=hoy` (solo tutores), `GET /students/:id/reminders` |
 | Intento no autorizado | `GET /notifications?type=UNAUTHORIZED_ALERT` (si ya se leyó), `PUT /notifications/:id/read` al abrirlo |
-| Recordatorio | El último recordatorio enviado del día; «Ya voy en camino» marca leído su aviso (`PUT /notifications/:id/read`) |
-| Salida: "No lo reconozco" | `POST /students/:id/pickups/:pickupId/rectify` |
-| Historial | `GET /students/:id/history` (últimos 30 días, una salida por día) |
+| Recordatorio | El último recordatorio enviado del día; «Ya voy en camino» → `POST /students/:id/reminders/on-my-way` (lo ven el colegio y los demás tutores, y detiene los recordatorios del día) y marca leído su aviso (`PUT /notifications/:id/read`) |
+| Salida: "No lo reconozco" | `POST /students/:id/pickups/:pickupId/rectify`; con un reporte abierto responde 409 y la app dice que no se guardó |
+| Historial | `GET /students/:id/history/days` (últimos 30 días; por día, la primera entrada y la última salida) |
 | Registrar rostro | `GET /face-parameters`, `PUT /me/enrollment` |
 | Quién recoge | `GET/POST/DELETE /students/:id/guardians`, `GET /students/:id/status` (rostro), `GET /api/document-types` |
 | Código de recojo | `POST /students/:id/pickup-codes`, `GET /students/:id/pickup-codes?status=VALID`, `DELETE /students/:id/pickup-codes/:codeId` («Anular código») |
@@ -73,11 +73,9 @@ a la app abierta para que recargue Hoy.
 - Mensajes del colegio a las familias: `GET /notifications` son los avisos de la propia app
   (salidas, intentos, recordatorios), no comunicados. Mensajes funciona en la demo; con el backend
   dice que llegará pronto.
-- El historial solo trae salidas: no hay entradas ni "quién lo dejó".
-- «Ya voy en camino» no tiene endpoint: la app lo recuerda en el celular y los demás tutores no lo
-  ven. El recordatorio tampoco dice a qué otros tutores llegó.
+- Las entradas del historial dependen de que la estación use `POST /api/arrivals/station`.
+- El recordatorio no dice a qué otros tutores llegó (sí quiénes respondieron).
 - El texto de un código solo se ve en el celular que lo generó (el backend guarda su hash).
-- No hay teléfono del colegio.
 - El rostro del padre queda activo sin revisión del colegio.
 
 Las reglas de `src/domain/face` que dicen "Shared with Administrador" deben cambiarse en los dos.

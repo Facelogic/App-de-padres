@@ -3,6 +3,8 @@
  * and the envelope (`{ status: true, data }` or `{ error }`).
  * - No answer (no internet, timeout): OfflineError.
  * - 401 outside a sign-in: SessionExpiredError.
+ * - A read (GET) the server failed to answer (5xx) is tried once more: those failures pass. What
+ *   saves is never repeated, it could be saved twice.
  * - Any other error: ApiError, with the HTTP status and the API's message.
  */
 import { ApiError, OfflineError, SessionExpiredError } from '@/application/shared/errors';
@@ -21,6 +23,7 @@ export interface ApiClient {
 }
 
 const TIMEOUT_MS = 20_000;
+const RETRY_AFTER_MS = 600;
 
 const messageOf = (body: unknown, status: number): string => {
   if (body && typeof body === 'object') {
@@ -33,22 +36,28 @@ const messageOf = (body: unknown, status: number): string => {
 
 export function fetchApiClient(baseUrl: string, fetchFn: typeof fetch = fetch): ApiClient {
   const base = baseUrl.replace(/\/$/, '');
+  async function send(method: HttpMethod, path: string, { body }: RequestOptions) {
+    try {
+      return await fetchFn(`${base}${path}`, {
+        method,
+        credentials: 'include',
+        signal: AbortSignal.timeout(TIMEOUT_MS),
+        headers: {
+          Accept: 'application/json',
+          ...(body === undefined ? {} : { 'Content-Type': 'application/json' }),
+        },
+        ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+      });
+    } catch {
+      throw new OfflineError();
+    }
+  }
   return {
     async request<T>(method: HttpMethod, path: string, options: RequestOptions = {}) {
-      let response: Response;
-      try {
-        response = await fetchFn(`${base}${path}`, {
-          method,
-          credentials: 'include',
-          signal: AbortSignal.timeout(TIMEOUT_MS),
-          headers: {
-            Accept: 'application/json',
-            ...(options.body === undefined ? {} : { 'Content-Type': 'application/json' }),
-          },
-          ...(options.body === undefined ? {} : { body: JSON.stringify(options.body) }),
-        });
-      } catch {
-        throw new OfflineError();
+      let response = await send(method, path, options);
+      if (method === 'GET' && response.status >= 500) {
+        await new Promise((resolve) => setTimeout(resolve, RETRY_AFTER_MS));
+        response = await send(method, path, options);
       }
       const body: unknown =
         response.status === 204 ? null : await response.json().catch(() => null);

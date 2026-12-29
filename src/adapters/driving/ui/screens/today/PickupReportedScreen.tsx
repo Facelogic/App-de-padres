@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 import { WarningIcon } from '../../components/Icons';
 import { Screen } from '../../components/Layout';
@@ -14,6 +15,7 @@ export function PickupReportedScreen() {
   const navigate = useNavigate();
   const { day, failed, reload } = useToday();
   const { busy, error, run } = useAction();
+  const [refused, setRefused] = useState(false);
   const found = day?.students.find((s) => s.pickup?.id === id);
   const pickup = found?.pickup;
   if (!found || !pickup || pickup.answer !== 'NOT_RECOGNIZED') {
@@ -22,8 +24,13 @@ export function PickupReportedScreen() {
   const { firstName } = found.student;
   const withdraw = () =>
     run(async () => {
-      await app.ports.family.rectify(pickup, true);
-      void navigate(`/salida/${id}`, { replace: true });
+      const result = await app.ports.family.rectify(pickup, true);
+      if (result.ok) void navigate(`/salida/${id}`, { replace: true });
+      // Refused: the day says the report is open, and the footer explains what to do.
+      else {
+        setRefused(true);
+        await reload();
+      }
     });
 
   return (
@@ -32,13 +39,20 @@ export function PickupReportedScreen() {
       back="/"
       white
       footer={
-        <p className="small">
-          ¿Fue un error?{' '}
-          <button className="link" disabled={busy} onClick={() => void withdraw()}>
-            Sí conozco a esta persona
-          </button>
-          . El colegio verá tu respuesta.
-        </p>
+        pickup.canAnswer && !refused ? (
+          <p className="small">
+            ¿Fue un error?{' '}
+            <button className="link" disabled={busy} onClick={() => void withdraw()}>
+              Sí conozco a esta persona
+            </button>
+            . El colegio verá tu respuesta.
+          </p>
+        ) : (
+          <p className="small">
+            ¿Fue un error? Llama al colegio y diles que sí conoces a esta persona. La alerta sigue
+            abierta hasta que ellos la cierren.
+          </p>
+        )
       }
     >
       <div className="alert-mark">

@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { fetchApiClient } from '@/adapters/driven/http/api-client';
 import { httpGateways } from '@/adapters/driven/http/http-gateways';
 import { CaptureRulesUnavailableError } from '@/application/shared/errors';
+import { pendingReminders } from '@/domain/family/family';
 import { memoryStorage } from './helpers';
 
 interface Call {
@@ -48,7 +49,7 @@ const ME = {
   documentTypeId: 't1',
   documentType: 'DNI',
   document: '45678912',
-  school: { id: 's1', name: 'Colegio San Martín' },
+  school: { id: 's1', name: 'Colegio San Martín', phone: '014567890' },
   receivesPhotos: true,
   imageUseAuthorized: false,
   biometricConsent: true,
@@ -100,6 +101,11 @@ const STATUS = {
     photoUrl: 'https://fotos.test/p1.jpg',
   },
 };
+/** The status once this guardian answered "¿lo reconoces?". */
+const answered = (answer: 'CONFIRMED' | 'DISPUTED', canAnswer: boolean) => ({
+  ...STATUS,
+  pickup: { ...STATUS.pickup, recognition: { answer, answeredAt: null, canAnswer } },
+});
 const DETAIL = {
   pickupId: 'p1',
   code: 'RET-20261211-000042',
@@ -240,6 +246,13 @@ describe('account', () => {
       ok: false,
       error: 'NOT_SENT',
     });
+    const unconfigured = fakeApi({
+      [`POST ${P}/password/forgot`]: [503, { error: 'Sin configurar' }],
+    });
+    expect(await unconfigured.account.forgotPassword('a@b.com')).toEqual({
+      ok: false,
+      error: 'NOT_SENT',
+    });
     expect(await refused.account.validateResetLink('tok')).toEqual({ ok: false, error: 'EXPIRED' });
     expect(await refused.account.resetPassword(link.value, 'nuevaClave1')).toEqual({
       ok: false,
@@ -297,15 +310,11 @@ describe('the day', () => {
       {
         [`GET ${P}/me`]: ok(ME),
         [`GET ${P}/students`]: ok(STUDENTS),
-        [`GET ${P}/students/st1/status`]: ok(STATUS),
+        [`GET ${P}/students/st1/status`]: ok(answered('CONFIRMED', true)),
         [`GET ${P}/students/st1/status/detail`]: ok(DETAIL),
-        [`GET ${P}/students/st1/history?${today}`]: ok({
-          items: [{ pickupId: 'p1', recognition: { answer: 'CONFIRMED', answeredAt: null } }],
-          pagination: { page: 1, pageSize: 20, total: 1, totalPages: 1 },
-        }),
         [`GET ${P}/students/st1/unauthorized-attempts?${today}`]: ok({
           items: [
-            { pickupId: 'd1', occurredAt: '2026-12-11T18:00:00.000Z' },
+            { pickupId: 'd1', occurredAt: '2026-12-11T18:00:00.000Z', attemptedBy: 'Luis Paz' },
             { pickupId: 'd2', occurredAt: '2026-12-11T17:00:00.000Z' },
           ],
           pagination: { page: 1, pageSize: 20, total: 2, totalPages: 1 },
@@ -320,11 +329,13 @@ describe('the day', () => {
         }),
         [`PUT ${P}/notifications/n1/read`]: ok({ id: 'n1', read: true }),
         [`PUT ${P}/notifications/r2/read`]: ok({ id: 'r2', read: true }),
+        [`POST ${P}/students/st1/reminders/on-my-way`]: ok({ guardianId: 'g1', byMe: true }),
         [`GET ${P}/students/st1/reminders`]: ok({
           date: '2026-12-11',
           settings: { enabled: true, intervalMinutes: 30, total: 3 },
           exitTime: '13:30',
           firstReminderTime: '14:00',
+          onMyWay: [],
           items: [
             {
               attemptNumber: 1,
@@ -364,6 +375,7 @@ describe('the day', () => {
       ['d1', false],
       ['d2', true],
     ]);
+    expect(day.attempts.map((a) => a.by)).toEqual(['Luis Paz', null]);
     expect(day.reminders).toEqual([
       {
         id: 'r2',
@@ -376,21 +388,79 @@ describe('the day', () => {
             relationship: 'Madre',
             isMe: true,
             sentAt: Date.parse('2026-12-11T19:30:00.000Z'),
-            answeredAt: null,
           },
         ],
+        onMyWay: [],
+        canAnswer: true,
       },
     ]);
     await api.family.markAttemptSeen('d1');
     expect(api.calls.at(-1)).toMatchObject({ method: 'PUT', url: `${P}/notifications/n1/read` });
-    await api.family.answerReminder('r2');
-    expect(api.calls.at(-1)).toMatchObject({ method: 'PUT', url: `${P}/notifications/r2/read` });
-    expect((await api.family.today()).reminders[0]?.recipients[0]?.answeredAt).toBe(now);
+    const [reminder] = day.reminders;
+    if (!reminder) throw new Error('no reminder');
+    expect(await api.family.answerReminder(reminder)).toEqual({ ok: true, value: null });
+    expect(api.calls.slice(-2)).toMatchObject([
+      { method: 'POST', url: `${P}/students/st1/reminders/on-my-way` },
+      { method: 'PUT', url: `${P}/notifications/r2/read` },
+    ]);
     expect((await api.family.today()).attempts.every((a) => a.seen)).toBe(true);
   });
 
-  it('rectifies a pickup and remembers the answer', async () => {
-    const routes = {
+  it("shows another tutor's answer, and tells when a reminder takes no answer", async () => {
+    const api = fakeApi({
+      [`GET ${P}/me`]: ok(ME),
+      [`GET ${P}/students`]: ok(STUDENTS),
+      [`GET ${P}/students/st1/status`]: ok({ ...STATUS, status: 'IN_SCHOOL', pickup: null }),
+      [`GET ${P}/students/st1/reminders`]: ok({
+        date: '2026-12-11',
+        settings: { enabled: true, intervalMinutes: 30, total: 3 },
+        exitTime: '13:30',
+        firstReminderTime: '14:00',
+        onMyWay: [
+          {
+            guardianId: 'g3',
+            name: 'Pedro Torres',
+            relationship: 'Padre',
+            byMe: false,
+            respondedAt: '2026-12-11T19:05:00.000Z',
+          },
+        ],
+        items: [
+          {
+            attemptNumber: 1,
+            total: 3,
+            sentAt: '2026-12-11T19:00:00.000Z',
+            receivedByMe: false,
+            notificationId: null,
+            delivered: null,
+            read: null,
+          },
+        ],
+      }),
+      [`POST ${P}/students/st1/reminders/on-my-way`]: [409, { error: 'Sin recordatorio' }],
+    });
+    const day = await api.family.today();
+    const [reminder] = day.reminders;
+    if (!reminder) throw new Error('no reminder');
+    expect(reminder).toMatchObject({
+      canAnswer: false,
+      nextAt: null,
+      recipients: [],
+      onMyWay: [
+        {
+          name: 'Pedro Torres',
+          relationship: 'Padre',
+          isMe: false,
+          at: Date.parse('2026-12-11T19:05:00.000Z'),
+        },
+      ],
+    });
+    expect(pendingReminders(day)).toHaveLength(0);
+    expect(await api.family.answerReminder(reminder)).toEqual({ ok: false, error: 'CLOSED' });
+  });
+
+  it('rectifies a pickup and shows the answer the server has', async () => {
+    const routes: Record<string, Route> = {
       [`GET ${P}/me`]: ok(ME),
       [`GET ${P}/students`]: ok(STUDENTS),
       [`GET ${P}/students/st1/status`]: ok(STATUS),
@@ -404,12 +474,118 @@ describe('the day', () => {
     const api = fakeApi(routes);
     const pickup = (await api.family.today()).students[0]?.pickup;
     if (!pickup) throw new Error('no pickup');
-    await api.family.rectify(pickup, false);
+    expect(await api.family.rectify(pickup, false)).toEqual({ ok: true, value: null });
     expect(api.calls.at(-1)?.body).toEqual({
       authorized: false,
       note: 'No reconozco a esta persona',
     });
+    routes[`GET ${P}/students/st1/status`] = ok(answered('DISPUTED', false));
+    expect((await api.family.today()).students[0]?.pickup).toMatchObject({
+      answer: 'NOT_RECOGNIZED',
+      canAnswer: false,
+    });
+  });
+
+  it('does not offer to report when the school takes no reports, and says so if it is refused', async () => {
+    const recognition = { answer: null, answeredAt: null, canAnswer: true, canDispute: false };
+    const api = fakeApi({
+      [`GET ${P}/me`]: ok(ME),
+      [`GET ${P}/students`]: ok(STUDENTS),
+      [`GET ${P}/students/st1/status`]: ok({
+        ...STATUS,
+        pickup: { ...STATUS.pickup, recognition },
+      }),
+      [`GET ${P}/students/st1/status/detail`]: ok(DETAIL),
+      [`POST ${P}/students/st1/pickups/p1/rectify`]: [403, { error: 'No permite' }],
+    });
+    const pickup = (await api.family.today()).students[0]?.pickup;
+    if (!pickup) throw new Error('no pickup');
+    expect(pickup).toMatchObject({ canAnswer: true, canReport: false });
+    expect(await api.family.rectify(pickup, false)).toEqual({ ok: false, error: 'NOT_ALLOWED' });
+  });
+
+  it('does not take a refused answer as given: the report is still open', async () => {
+    const api = fakeApi({
+      [`GET ${P}/me`]: ok(ME),
+      [`GET ${P}/students`]: ok(STUDENTS),
+      [`GET ${P}/students/st1/status`]: ok(answered('DISPUTED', false)),
+      [`GET ${P}/students/st1/status/detail`]: ok(DETAIL),
+      [`POST ${P}/students/st1/pickups/p1/rectify`]: [409, { status: false }],
+    });
+    const pickup = (await api.family.today()).students[0]?.pickup;
+    if (!pickup) throw new Error('no pickup');
+    const refused = { ok: false, error: 'ALREADY_REPORTED' };
+    expect(await api.family.rectify(pickup, true)).toEqual(refused);
+    expect(await api.family.rectify(pickup, false)).toEqual(refused);
     expect((await api.family.today()).students[0]?.pickup?.answer).toBe('NOT_RECOGNIZED');
+  });
+});
+
+describe('opening the app', () => {
+  const routes = {
+    [`GET ${P}/me`]: ok(ME),
+    [`GET ${P}/students`]: ok(STUDENTS),
+    [`GET ${P}/students/st1/status`]: ok({ ...STATUS, pickup: null }),
+    [`POST ${P}/logout`]: ok(null),
+  };
+  const timesMe = (calls: readonly Call[]) => calls.filter((c) => c.url === `${P}/me`).length;
+
+  it('shows the first day with what the entry read, and reads again for the next one', async () => {
+    const api = fakeApi(routes);
+    await api.account.current();
+    expect((await api.family.today()).students).toHaveLength(STUDENTS.length);
+    expect(timesMe(api.calls)).toBe(1);
+    await api.family.today();
+    expect(timesMe(api.calls)).toBe(2);
+  });
+
+  it('does not use an old read, nor the one of an account that signed out', async () => {
+    let now = Date.parse('2026-12-11T20:00:00.000Z');
+    const api = fakeApi(routes, () => now);
+    await api.account.current();
+    now += 60_000;
+    await api.family.today();
+    expect(timesMe(api.calls)).toBe(2);
+    await api.account.current();
+    await api.account.signOut();
+    await api.family.today();
+    expect(timesMe(api.calls)).toBe(4);
+  });
+});
+
+describe('a server failure', () => {
+  const failingOnce = () => {
+    const methods: string[] = [];
+    const client = fetchApiClient('https://api.test/api', (async (
+      _: string,
+      init?: RequestInit,
+    ) => {
+      methods.push(init?.method ?? 'GET');
+      return methods.length === 1
+        ? new Response('{"error":"Error interno del servidor"}', { status: 500 })
+        : new Response('{"status":true,"data":"ok"}', { status: 200 });
+    }) as typeof fetch);
+    return { methods, client };
+  };
+
+  it('reads once more, and never repeats what saves', async () => {
+    const read = failingOnce();
+    expect(await read.client.request('GET', '/x')).toBe('ok');
+    expect(read.methods).toEqual(['GET', 'GET']);
+    const save = failingOnce();
+    await expect(save.client.request('POST', '/x', { body: {} })).rejects.toThrow();
+    expect(save.methods).toEqual(['POST']);
+  });
+});
+
+describe('removing a person', () => {
+  it('takes one removed already as done, and any other failure as a failure', async () => {
+    const api = fakeApi({
+      [`DELETE ${P}/students/st1/guardians/g8`]: [404, { error: 'No encontrado' }],
+      [`DELETE ${P}/students/st1/guardians/g9`]: [500, { error: 'Falló' }],
+    });
+    await expect(api.people.remove('st1', 'g8')).resolves.toBeUndefined();
+    await expect(api.people.remove('st1', 'g9')).rejects.toThrow();
   });
 });
 
@@ -703,7 +879,7 @@ describe('phase 2 screens', () => {
     expect(api.calls).toHaveLength(0);
   });
 
-  it('reads the history of the last 30 days: one exit per day, newest first', async () => {
+  it('reads the history of the last 30 days: the entry and the last exit of each day', async () => {
     const now = Date.parse('2026-12-11T20:00:00.000Z');
     const item = (pickupId: string, occurredAt: string) => ({
       pickupId,
@@ -722,22 +898,50 @@ describe('phase 2 screens', () => {
     });
     const api = fakeApi(
       {
-        [`GET ${P}/students/st1/history?dateFrom=2026-11-12&dateTo=2026-12-11&pageSize=100`]: ok({
-          items: [
-            item('p3', '2026-12-11T18:42:00.000Z'),
-            item('p2', '2026-12-10T18:40:00.000Z'),
-            item('p1', '2026-12-10T15:00:00.000Z'),
-          ],
-          pagination: { page: 1, pageSize: 100, total: 3, totalPages: 1 },
-        }),
+        [`GET ${P}/students/st1/history/days?dateFrom=2026-11-12&dateTo=2026-12-11&pageSize=30`]:
+          ok({
+            items: [
+              {
+                date: '2026-12-11',
+                arrival: { occurredAt: '2026-12-11T12:45:00.000Z', droppedOffBy: 'Rosa Ramos' },
+                pickups: [],
+              },
+              {
+                date: '2026-12-10',
+                arrival: null,
+                pickups: [
+                  item('p2', '2026-12-10T18:40:00.000Z'),
+                  item('p1', '2026-12-10T15:00:00.000Z'),
+                ],
+              },
+            ],
+            pagination: { page: 1, pageSize: 30, total: 2, totalPages: 1 },
+          }),
       },
       () => now,
     );
-    const days = await api.history.days('st1');
-    expect(days?.map((d) => d.exit?.pickupId)).toEqual(['p3', 'p2']);
-    expect(days?.[0]).toMatchObject({
-      entry: null,
-      exit: { by: 'Jorge Ramírez Soto', relationship: 'Tío', method: 'FACE' },
-    });
+    expect(await api.history.days('st1')).toEqual([
+      {
+        day: Date.parse('2026-12-11T05:00:00.000Z'),
+        entry: {
+          at: Date.parse('2026-12-11T12:45:00.000Z'),
+          by: 'Rosa Ramos',
+          relationship: null,
+        },
+        exit: null,
+      },
+      {
+        day: Date.parse('2026-12-10T05:00:00.000Z'),
+        entry: null,
+        exit: {
+          at: Date.parse('2026-12-10T18:40:00.000Z'),
+          by: 'Jorge Ramírez Soto',
+          relationship: 'Tío',
+          pickupId: 'p2',
+          method: 'FACE',
+          photoUrl: null,
+        },
+      },
+    ]);
   });
 });

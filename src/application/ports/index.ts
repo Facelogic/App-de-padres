@@ -5,7 +5,7 @@ import type {
   FaceEngineVersion,
   FaceSample,
 } from '@/domain/face/face-capture-model';
-import type { Consents, FamilyDay, Pickup, Profile } from '@/domain/family/family';
+import type { Consents, FamilyDay, Pickup, Profile, Reminder } from '@/domain/family/family';
 import type {
   DocumentType,
   HistoryDay,
@@ -143,13 +143,22 @@ export interface HistoryGateway {
   days(studentId: string): Promise<readonly HistoryDay[] | null>;
 }
 
+/** CLOSED: the student left already, or this guardian got no reminder today. */
+export type AnswerReminderError = 'CLOSED';
+
+/**
+ * ALREADY_REPORTED: a tutor reported this pickup and the school has not closed the alert yet.
+ * NOT_ALLOWED: the school does not take reports from the app.
+ */
+export type RectifyError = 'ALREADY_REPORTED' | 'NOT_ALLOWED';
+
 export interface FamilyGateway {
   today(): Promise<FamilyDay>;
   /** "Todo bien" (true) or "No reconozco a esta persona" (false: the school gets an alert). */
-  rectify(pickup: Pickup, authorized: boolean): Promise<void>;
+  rectify(pickup: Pickup, authorized: boolean): Promise<Result<null, RectifyError>>;
   markAttemptSeen(id: string): Promise<void>;
-  /** "Ya voy en camino" */
-  answerReminder(id: string): Promise<void>;
+  /** "Ya voy en camino": the school and the other tutors see it. It cannot be undone. */
+  answerReminder(reminder: Reminder): Promise<Result<null, AnswerReminderError>>;
   /** Something changed (a notice arrived). Returns how to stop listening. */
   subscribe(listener: () => void): () => void;
 }

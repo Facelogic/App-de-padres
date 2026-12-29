@@ -86,7 +86,7 @@ export function PeopleScreen() {
     return { people: mergePeople([list]), codes: made };
   }, [app, profile]);
   const { data, failed, reload } = useLoad(load);
-  const { busy, error, run } = useAction();
+  const { busy, error, run, clear } = useAction();
   const dialog = useRef<HTMLDialogElement>(null);
   const [removing, setRemoving] = useState<PickupPerson | null>(null);
 
@@ -163,7 +163,10 @@ export function PeopleScreen() {
         ref={dialog}
         className="dialog"
         aria-label="Quitar a una persona"
-        onClose={() => setRemoving(null)}
+        onClose={() => {
+          setRemoving(null);
+          clear();
+        }}
       >
         {removing && (
           <>

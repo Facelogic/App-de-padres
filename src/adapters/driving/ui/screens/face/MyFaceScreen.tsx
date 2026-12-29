@@ -21,7 +21,7 @@ const TEXT = {
 export function MyFaceScreen() {
   const { app } = useApp();
   const profile = useProfile();
-  const { busy, error, run } = useAction();
+  const { busy, error, run, clear } = useAction();
   const dialog = useRef<HTMLDialogElement>(null);
   const { face } = profile;
   const [title, text] = TEXT[face.status];
@@ -57,7 +57,7 @@ export function MyFaceScreen() {
           Borrar mi rostro
         </button>
       )}
-      <dialog ref={dialog} className="dialog" aria-label="Borrar mi rostro">
+      <dialog ref={dialog} className="dialog" aria-label="Borrar mi rostro" onClose={clear}>
         <h2>¿Borrar tu rostro?</h2>
         <p>
           Retiras tu autorización y se borra tu huella facial. Para recoger, mostrarás tu documento.

@@ -40,13 +40,13 @@ export function AttemptScreen() {
         <WarningIcon size={36} />
         <h2 className="big-title">Intento de recojo no autorizado</h2>
         <p>
-          A las {timeOf(attempt.at)}, una persona no registrada intentó recoger a{' '}
-          <strong>{student.fullName}</strong>
+          A las {timeOf(attempt.at)}, {attempt.by ?? 'una persona sin autorización'} intentó recoger
+          a <strong>{student.fullName}</strong>
           {student.classroom ? `, ${student.classroom}` : ''}.
         </p>
         <p>
           {pickup
-            ? `${student.firstName} salió después, a las ${timeOf(pickup.at)}, con ${pickup.by}.`
+            ? `${student.firstName} salió a las ${timeOf(pickup.at)} con ${pickup.by}.`
             : `${student.firstName} sigue en el colegio con el personal. No salió con esa persona.`}
         </p>
       </section>

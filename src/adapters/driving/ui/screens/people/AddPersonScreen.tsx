@@ -4,7 +4,7 @@ import { firstWord, listOf } from '@/domain/family/family';
 import { documentNounOf, isValidFor, lengthHelpOf, lengthRuleOf } from '@/domain/family/people';
 import { isWellFormedEmail, normalizeDocument } from '@/domain/security/credentials';
 import { isoDateOf } from '@/domain/time/time';
-import { useCallback, useState, type FormEvent } from 'react';
+import { useCallback, useRef, useState, type FormEvent } from 'react';
 import { Link } from 'react-router';
 import { DateField, SelectField, TextField } from '../../components/Fields';
 import { Screen } from '../../components/Layout';
@@ -52,6 +52,13 @@ export function AddPersonScreen() {
   const [until, setUntil] = useState('');
   const [problem, setProblem] = useState<string | null>(null);
   const [added, setAdded] = useState<Added | null>(null);
+  // What was saved before a failure: trying again continues from there instead of repeating it
+  // (the server would answer that this person is already added).
+  const progress = useRef<{
+    readonly person: string;
+    readonly done: readonly string[];
+    readonly outcome: InvitationOutcome;
+  }>({ person: '', done: [], outcome: 'NOT_NEEDED' });
 
   const type = types.data?.find((t) => t.id === typeId) ?? types.data?.[0];
   const today = isoDateOf(clock.now());
@@ -88,20 +95,30 @@ export function AddPersonScreen() {
       validUntil: until || null,
     };
     void run(async () => {
-      let outcome: InvitationOutcome = 'NOT_NEEDED';
-      const done: string[] = [];
+      const key = `${type.id} ${document}`;
+      if (progress.current.person !== key) {
+        progress.current = { person: key, done: [], outcome: 'NOT_NEEDED' };
+      }
+      const namesOf = (ids: readonly string[]) =>
+        listOf(managed.filter((c) => ids.includes(c.id)).map((c) => c.firstName));
       for (const studentId of students) {
+        const { done, outcome } = progress.current;
+        if (done.includes(studentId)) continue;
         const result = await people.add(studentId, person);
         if (!result.ok) {
           const child = managed.find((c) => c.id === studentId)?.firstName ?? '';
-          const before = done.length ? ` Ya puede recoger a ${listOf(done)}.` : '';
+          const before = done.length ? ` Ya puede recoger a ${namesOf(done)}.` : '';
           setProblem(`${child}: ${ADD_ERROR[result.error]}${before}`);
           return;
         }
-        if (result.value !== 'NOT_NEEDED') outcome = result.value;
-        done.push(managed.find((c) => c.id === studentId)?.firstName ?? '');
+        progress.current = {
+          person: key,
+          done: [...done, studentId],
+          outcome: result.value === 'NOT_NEEDED' ? outcome : result.value,
+        };
       }
-      setAdded({ name: name.trim(), students: listOf(done), outcome });
+      const { done, outcome } = progress.current;
+      setAdded({ name: name.trim(), students: namesOf(done), outcome });
     });
   };
 

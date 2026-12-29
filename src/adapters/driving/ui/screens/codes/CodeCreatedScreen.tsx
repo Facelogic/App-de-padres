@@ -31,7 +31,7 @@ export function CodeCreatedScreen() {
   const [shared, setShared] = useState<Shared>('idle');
   const navigate = useNavigate();
   const dialog = useRef<HTMLDialogElement>(null);
-  const { busy, error, run } = useAction();
+  const { busy, error, run, clear } = useAction();
   const [problem, setProblem] = useState<string | null>(null);
   const code = data?.find((c) => c.id === id);
   const now = clock.now();
@@ -163,7 +163,10 @@ export function CodeCreatedScreen() {
         ref={dialog}
         className="dialog"
         aria-label="Anular el código"
-        onClose={() => setProblem(null)}
+        onClose={() => {
+          setProblem(null);
+          clear();
+        }}
       >
         <h2>¿Anular el código de {recipient}?</h2>
         <p>Dejará de servir en la puerta. Si alguien más debe recoger, genera otro.</p>

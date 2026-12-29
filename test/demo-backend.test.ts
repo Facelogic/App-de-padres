@@ -115,7 +115,9 @@ describe('the day', () => {
     if (!pickup) throw new Error('no pickup');
     await b.family.rectify(pickup, false);
     const after = (await b.family.today()).students.find((s) => s.student.id === 'sofia')?.pickup;
-    expect(after?.answer).toBe('NOT_RECOGNIZED');
+    expect(after).toMatchObject({ answer: 'NOT_RECOGNIZED', canAnswer: false });
+    // The school has the alert open: the answer cannot be taken back from the app.
+    expect(await b.family.rectify(pickup, true)).toEqual({ ok: false, error: 'ALREADY_REPORTED' });
   });
   it('names the states as the backend', async () => {
     const b = await entered();
@@ -130,8 +132,11 @@ describe('the day', () => {
     expect(pendingAttempts(day)).toHaveLength(1);
     expect(pendingReminders(day)).toHaveLength(1);
     await b.family.markAttemptSeen(day.attempts[0]?.id ?? '');
-    await b.family.answerReminder(day.reminders[0]?.id ?? '');
+    const reminder = day.reminders[0];
+    if (!reminder) throw new Error('no reminder');
+    expect(await b.family.answerReminder(reminder)).toEqual({ ok: true, value: null });
     const after = await b.family.today();
+    expect(after.reminders[0]).toMatchObject({ nextAt: null, onMyWay: [{ isMe: true, at: now }] });
     expect(pendingAttempts(after)).toHaveLength(0);
     expect(pendingReminders(after)).toHaveLength(0);
   });

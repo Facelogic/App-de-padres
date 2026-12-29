@@ -25,5 +25,7 @@ export function useAction() {
       setBusy(false);
     }
   }
-  return { busy, error, run };
+  /** Forgets the failure: a dialog that closes must not open again with it. */
+  const clear = () => setError(null);
+  return { busy, error, run, clear };
 }

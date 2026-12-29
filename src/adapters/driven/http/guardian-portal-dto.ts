@@ -39,7 +39,7 @@ export interface MeDto {
   readonly documentTypeId: string;
   readonly documentType: string;
   readonly document: string;
-  readonly school: { readonly id: string; readonly name: string };
+  readonly school: { readonly id: string; readonly name: string; readonly phone?: string | null };
   readonly receivesPhotos: boolean;
   readonly imageUseAuthorized: boolean;
   readonly biometricConsent: boolean;
@@ -98,7 +98,18 @@ export interface StudentStatusDto {
     readonly occurredAt: string;
     readonly time: string;
     readonly photoUrl: string | null;
+    readonly recognition: RecognitionDto | null;
   } | null;
+}
+
+/** This guardian's answer to "¿lo reconoces?" about a pickup. */
+export interface RecognitionDto {
+  readonly answer: 'CONFIRMED' | 'DISPUTED' | null;
+  readonly answeredAt: string | null;
+  /** A tutor, and their own report (if any) is not open. */
+  readonly canAnswer: boolean;
+  /** `canAnswer`, and the school takes reports (`disputeButtonEnabled`). */
+  readonly canDispute?: boolean;
 }
 
 export interface PickupDetailDto {
@@ -266,11 +277,20 @@ export interface HistoryItemDto {
   readonly method: string;
   readonly station: { readonly id: string; readonly name: string } | null;
   readonly photoUrl: string | null;
-  /** This guardian's answer to "¿lo reconoces?". */
-  readonly recognition: {
-    readonly answer: 'CONFIRMED' | 'DISPUTED' | null;
-    readonly answeredAt: string | null;
+  readonly recognition: RecognitionDto | null;
+}
+
+/** An item of `GET /students/:id/history/days`: a day with an arrival or a pickup. */
+export interface HistoryDayDto {
+  /** "2026-12-11", in Lima. */
+  readonly date: string;
+  /** The day's first arrival; null: it was not registered. */
+  readonly arrival: {
+    readonly occurredAt: string;
+    readonly droppedOffBy: string | null;
   } | null;
+  /** Newest first; empty: nobody registered the exit. */
+  readonly pickups: readonly HistoryItemDto[];
 }
 
 /** An item of `GET /students/:id/unauthorized-attempts` (only for tutors). */
@@ -284,6 +304,15 @@ export interface AttemptItemDto {
   readonly photoUrl: string | null;
 }
 
+/** Who answered "Ya voy en camino": what `POST /students/:id/reminders/on-my-way` returns. */
+export interface OnMyWayDto {
+  readonly guardianId: string;
+  readonly name: string;
+  readonly relationship: string;
+  readonly byMe: boolean;
+  readonly respondedAt: string;
+}
+
 /** `GET /students/:id/reminders?date=`: one item per reminder of the day, received or not. */
 export interface RemindersDto {
   readonly date: string;
@@ -294,6 +323,8 @@ export interface RemindersDto {
   };
   readonly exitTime: string | null;
   readonly firstReminderTime: string | null;
+  /** Everyone who answered that day. */
+  readonly onMyWay: readonly OnMyWayDto[];
   readonly items: readonly {
     readonly attemptNumber: number;
     readonly total: number;

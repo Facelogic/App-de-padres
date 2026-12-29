@@ -11,15 +11,15 @@ import type {
 } from '@/application/ports';
 import { CaptureRulesUnavailableError, SessionExpiredError } from '@/application/shared/errors';
 import { fail, ok } from '@/application/shared/result';
-import type { Attempt, PickupAnswer, Profile, Reminder } from '@/domain/family/family';
+import type { Attempt, Profile, Reminder } from '@/domain/family/family';
 import { activeCodes, type PickupCode } from '@/domain/family/people';
-import { MS_PER_DAY, isoDateOf, type Instant } from '@/domain/time/time';
+import { MS_PER_DAY, isoDateOf } from '@/domain/time/time';
 import { webPush } from '../device/web-push';
 import { jsonSlot } from '../storage/json-slot';
 import { statusOf, type ApiClient } from './api-client';
 import { guardianPortalApi, type DayRange } from './guardian-portal-api';
+import type { MeDto, StudentLinkDto } from './guardian-portal-dto';
 import {
-  answerOf,
   toAttempt,
   toCaptureSettings,
   toChild,
@@ -36,25 +36,24 @@ import {
   toStudentDay,
 } from './guardian-portal-mappers';
 
+/** How long what the entry read serves the day that opens right after it. */
+const ENTRY_READ_MS = 10_000;
+
 const OUTCOME = { true: 'SENT', false: 'FAILED', null: 'NOT_NEEDED' } as const;
+
+type Family = readonly [me: MeDto, students: readonly StudentLinkDto[]];
 
 export function httpGateways(client: ApiClient, storage: Storage, now = () => Date.now()) {
   const api = guardianPortalApi(client);
-  // The API does not return the parent's answer to a pickup: this device remembers it.
-  const answers = jsonSlot<Record<string, PickupAnswer>>(storage, 'parents.answers', () => ({}));
   // The API returns a pickup code only once (it keeps its hash): this device remembers it.
   const codesMade = jsonSlot<PickupCode[]>(storage, 'parents.codes', () => []);
   // Opened on this device: the API only knows it when the notice reached this guardian.
   const attemptsSeen = jsonSlot<Record<string, true>>(storage, 'parents.attempts-seen', () => ({}));
-  // "Ya voy en camino" has no route in the API yet: this device remembers it.
-  const remindersAnswered = jsonSlot<Record<string, Instant>>(
-    storage,
-    'parents.reminders-answered',
-    () => ({}),
-  );
   // The notices behind the day's attempts (pickupId → notice), to mark them read when opened.
   const attemptNotices = new Map<string, { readonly id: string; readonly read: boolean }>();
   const reminderNotices = new Set<string>();
+  // The guardian and their students as the entry just read them: Hoy opens next and needs both.
+  let entryRead: { readonly people: Family; readonly at: number } | null = null;
 
   const push = webPush({
     publicKey: () => api.pushKey(),
@@ -70,7 +69,18 @@ export function httpGateways(client: ApiClient, storage: Storage, now = () => Da
    */
   async function profile(): Promise<Profile> {
     const me = await api.me();
-    return toProfile(me, await api.students());
+    const students = await api.students();
+    entryRead = { people: [me, students], at: now() };
+    return toProfile(me, students);
+  }
+
+  /** What the entry read, once and only if it is recent; otherwise, read again. */
+  function familyNow(): Promise<Family> {
+    const read = entryRead;
+    entryRead = null;
+    return read && now() - read.at < ENTRY_READ_MS
+      ? Promise.resolve(read.people)
+      : Promise.all([api.me(), api.students()]);
   }
 
   /** From `days` days ago to today, in Lima, as the lists of the API filter them. */
@@ -135,9 +145,9 @@ export function httpGateways(client: ApiClient, storage: Storage, now = () => Da
       return ok(await profile());
     },
     async signOut() {
+      entryRead = null;
       codesMade.clear();
       attemptsSeen.clear();
-      remindersAnswered.clear();
       // This device stops getting the notices of the account that leaves.
       await push.disable().catch(() => undefined);
       try {
@@ -148,10 +158,12 @@ export function httpGateways(client: ApiClient, storage: Storage, now = () => Da
       }
     },
     async updateConsents(change) {
+      entryRead = null;
       const me = await api.updateMe(toMeUpdate(change));
       return toProfile(me, await api.students());
     },
     async updateDetails(details) {
+      entryRead = null;
       try {
         const me = await api.updateMe({
           name: details.name.trim(),
@@ -171,7 +183,8 @@ export function httpGateways(client: ApiClient, storage: Storage, now = () => Da
         return ok(null);
       } catch (e) {
         if (statusOf(e) === 400) return fail('INVALID');
-        if (statusOf(e) === 502) return fail('NOT_SENT');
+        // 503: the server's email links are not configured.
+        if (statusOf(e) === 502 || statusOf(e) === 503) return fail('NOT_SENT');
         throw e;
       }
     },
@@ -200,34 +213,35 @@ export function httpGateways(client: ApiClient, storage: Storage, now = () => Da
 
   const family: FamilyGateway = {
     async today() {
-      const [me, students] = await Promise.all([api.me(), api.students()]);
+      const [me, students] = await familyNow();
       const today = lastDays(1, 20);
       // Each extra list is optional: without it the day still shows.
       const results = await Promise.all(
         students.map(async (link) => {
-          const status = await api.status(link.studentId);
-          const pickupId = status.pickup?.pickupId ?? null;
-          const known = pickupId ? answers.read()[pickupId] : undefined;
-          const [detail, history, attempts, reminders] = await Promise.all([
-            pickupId ? api.statusDetail(link.studentId).catch(() => null) : null,
-            pickupId && !known ? api.history(link.studentId, today).catch(() => null) : null,
+          const statusAndDetail = async () => {
+            const status = await api.status(link.studentId);
+            // Only a student who left has a detail (404 otherwise).
+            const detail = status.pickup
+              ? await api.statusDetail(link.studentId).catch(() => null)
+              : null;
+            return { status, detail };
+          };
+          const [{ status, detail }, attempts, reminders] = await Promise.all([
+            statusAndDetail(),
             link.canManage
               ? api.unauthorizedAttempts(link.studentId, today).catch(() => null)
               : null,
             api.reminders(link.studentId).catch(() => null),
           ]);
-          const fromApi = history?.items.find((i) => i.pickupId === pickupId);
-          const answer = known ?? (fromApi ? answerOf(fromApi) : null);
           const child = toChild(link);
           const reminder = reminders
             ? toReminder(reminders, link.studentId, {
                 name: me.name,
                 relationship: child.relationship,
-                answeredAt: (id) => remindersAnswered.read()[id] ?? null,
               })
             : null;
           return {
-            day: toStudentDay(status, child, me.guardianId, detail, answer),
+            day: toStudentDay(status, child, me.guardianId, detail),
             attempts: attempts?.items ?? [],
             reminder,
           };
@@ -261,13 +275,12 @@ export function httpGateways(client: ApiClient, storage: Storage, now = () => Da
           authorized ? undefined : 'No reconozco a esta persona',
         );
       } catch (e) {
-        // 409: there is a pending alert for this pickup already, which is what was asked.
-        if (statusOf(e) !== 409) throw e;
+        // The answer was not saved, whichever it was: the school still has a report open.
+        if (statusOf(e) === 409) return fail('ALREADY_REPORTED');
+        if (statusOf(e) === 403) return fail('NOT_ALLOWED');
+        throw e;
       }
-      answers.write({
-        ...answers.read(),
-        [pickup.id]: authorized ? 'RECOGNIZED' : 'NOT_RECOGNIZED',
-      });
+      return ok(null);
     },
     async markAttemptSeen(id) {
       attemptsSeen.write({ ...attemptsSeen.read(), [id]: true });
@@ -277,11 +290,17 @@ export function httpGateways(client: ApiClient, storage: Storage, now = () => Da
         attemptNotices.set(id, { ...notice, read: true });
       }
     },
-    async answerReminder(id) {
-      remindersAnswered.write({ ...remindersAnswered.read(), [id]: now() });
+    async answerReminder({ id, studentId }) {
+      try {
+        await api.onMyWay(studentId);
+      } catch (e) {
+        if (statusOf(e) === 409) return fail('CLOSED');
+        throw e;
+      }
       if (reminderNotices.has(id)) {
         await api.markNotificationRead(id).catch(() => null);
       }
+      return ok(null);
     },
     subscribe(listener) {
       // A push that arrives with the app open: the service worker tells the page.
@@ -336,7 +355,12 @@ export function httpGateways(client: ApiClient, storage: Storage, now = () => Da
       }
     },
     async remove(studentId, personId) {
-      await api.removeGuardian(studentId, personId);
+      try {
+        await api.removeGuardian(studentId, personId);
+      } catch (e) {
+        // Removed already (an earlier try that stopped halfway): what was asked is done.
+        if (statusOf(e) !== 404) throw e;
+      }
     },
   };
 
@@ -402,7 +426,7 @@ export function httpGateways(client: ApiClient, storage: Storage, now = () => Da
   };
   const history: HistoryGateway = {
     async days(studentId) {
-      const { items } = await api.history(studentId, lastDays(30, 100));
+      const { items } = await api.historyDays(studentId, lastDays(30, 30));
       return toHistoryDays(items);
     },
   };

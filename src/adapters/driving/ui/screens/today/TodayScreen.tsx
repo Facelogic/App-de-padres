@@ -53,6 +53,12 @@ function Banner({
 
 function Pending({ day, profile }: { readonly day: FamilyDay; readonly profile: Profile }) {
   const name = (id: string) => profile.children.find((c) => c.id === id)?.firstName ?? '';
+  const whereabouts = (id: string) => {
+    const pickup = day.students.find((s) => s.student.id === id)?.pickup;
+    return pickup
+      ? `${name(id)} salió a las ${timeOf(pickup.at)} con ${pickup.by}.`
+      : `${name(id)} sigue en el colegio con el personal.`;
+  };
   return (
     <>
       {pendingAttempts(day).map((a) => (
@@ -62,7 +68,7 @@ function Pending({ day, profile }: { readonly day: FamilyDay; readonly profile: 
           tone="alert"
           title="Intento de recojo no autorizado"
         >
-          {`${timeOf(a.at)}. ${name(a.studentId)} sigue en el colegio con el personal.`}
+          {`${timeOf(a.at)}. ${whereabouts(a.studentId)}`}
         </Banner>
       ))}
       {pendingReminders(day).map((r) => (
@@ -72,7 +78,7 @@ function Pending({ day, profile }: { readonly day: FamilyDay; readonly profile: 
           tone="warn"
           title={`${name(r.studentId)} sigue en el colegio`}
         >
-          Responde si ya vas en camino.
+          {r.canAnswer ? 'Responde si ya vas en camino.' : 'Toca para ver el aviso.'}
         </Banner>
       ))}
       {needsRegistration(profile.face) && (

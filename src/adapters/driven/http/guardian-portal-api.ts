@@ -6,7 +6,7 @@ import type {
   EnrollmentRequestDto,
   EnrollmentResultDto,
   FaceParametersDto,
-  HistoryItemDto,
+  HistoryDayDto,
   InvitationDto,
   LoginDto,
   MeDto,
@@ -15,6 +15,7 @@ import type {
   NewGuardianResultDto,
   NotificationDto,
   NotificationsDto,
+  OnMyWayDto,
   PageDto,
   PickupCodeDto,
   PickupCodeItemDto,
@@ -151,10 +152,11 @@ export function guardianPortalApi(api: ApiClient) {
       api.request<NotificationsDto>('GET', `${PORTAL}/notifications${query(filters)}`),
     markNotificationRead: (notificationId: string) =>
       api.request<NotificationDto>('PUT', `${PORTAL}/notifications/${id(notificationId)}/read`),
-    history: (studentId: string, range: DayRange) =>
-      api.request<PageDto<HistoryItemDto>>(
+    /** One item per day; the page counts days. */
+    historyDays: (studentId: string, range: DayRange) =>
+      api.request<PageDto<HistoryDayDto>>(
         'GET',
-        `${PORTAL}/students/${id(studentId)}/history${query({ ...range })}`,
+        `${PORTAL}/students/${id(studentId)}/history/days${query({ ...range })}`,
       ),
     unauthorizedAttempts: (studentId: string, range: DayRange) =>
       api.request<PageDto<AttemptItemDto>>(
@@ -163,6 +165,9 @@ export function guardianPortalApi(api: ApiClient) {
       ),
     reminders: (studentId: string) =>
       api.request<RemindersDto>('GET', `${PORTAL}/students/${id(studentId)}/reminders`),
+    /** Repeating it returns the first answer. 409: picked up already, or no reminder today. */
+    onMyWay: (studentId: string) =>
+      api.request<OnMyWayDto>('POST', `${PORTAL}/students/${id(studentId)}/reminders/on-my-way`),
   };
 }
 
