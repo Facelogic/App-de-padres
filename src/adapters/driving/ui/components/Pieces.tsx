@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import type { School } from '@/domain/family/family';
 import { initials } from '@/domain/family/family';
 import { PhoneIcon } from './Icons';
@@ -26,7 +26,9 @@ export function PickupPhoto({
   readonly large?: boolean;
 }) {
   const className = large ? 'photo large' : 'photo';
-  if (!url) {
+  // The link is temporary: it can expire with the app open.
+  const [broken, setBroken] = useState<string | null>(null);
+  if (!url || broken === url) {
     return (
       <div className={`${className} empty`}>
         <span>Sin foto: el colegio no la comparte o ya venció.</span>
@@ -35,7 +37,7 @@ export function PickupPhoto({
   }
   return (
     <div className={className}>
-      <img src={url} alt={label} />
+      <img src={url} alt={label} onError={() => setBroken(url)} />
     </div>
   );
 }

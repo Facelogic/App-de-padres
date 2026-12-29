@@ -109,7 +109,7 @@ interface AdultRow {
 interface DayRow {
   readonly start: Instant;
   readonly arrivals: Readonly<Record<string, Instant>>;
-  readonly pickups: readonly Pickup[];
+  readonly pickups: readonly Omit<Pickup, 'canAnswer' | 'canReport'>[];
   readonly attempts: readonly Attempt[];
   readonly reminders: readonly {
     readonly id: string;
@@ -467,13 +467,20 @@ export function demoBackend(
       return {
         students: STUDENTS.map(({ classroom, entryTime, exitTime, ...student }) => {
           const arrived = day.arrivals[student.id];
+          const pickup = day.pickups.find((p) => p.studentId === student.id);
           return {
             student: { ...student, classroom, relationship: person.relationship, canManage: true },
             state: stateOf(student.id, exitTime),
             entryTime,
             exitTime,
             arrivalTime: arrived === undefined ? null : timeOf(arrived),
-            pickup: day.pickups.find((p) => p.studentId === student.id) ?? null,
+            pickup: pickup
+              ? {
+                  ...pickup,
+                  canAnswer: pickup.answer !== 'NOT_RECOGNIZED',
+                  canReport: pickup.answer !== 'NOT_RECOGNIZED',
+                }
+              : null,
             allowed: [
               'tú',
               ...others,
@@ -491,33 +498,54 @@ export function demoBackend(
             relationship: g.relationship,
             isMe: g.id === person.id,
             sentAt: r.at,
-            answeredAt: r.answers[g.id] ?? null,
           })),
-          // The school repeats it every 30 minutes.
-          nextAt: r.at + REMINDER_EVERY,
+          onMyWay: GUARDIANS.flatMap((g) => {
+            const at = r.answers[g.id];
+            return at === undefined
+              ? []
+              : [
+                  {
+                    name: detailsOf(g).name,
+                    relationship: g.relationship,
+                    isMe: g.id === person.id,
+                    at,
+                  },
+                ];
+          }),
+          canAnswer: true,
+          // The school repeats it every 30 minutes, until a tutor answers.
+          nextAt: Object.keys(r.answers).length > 0 ? null : r.at + REMINDER_EVERY,
         })),
       };
     },
     async rectify(pickup, authorized) {
       await wait();
+      // As the API: nothing changes while the report is open, and nobody closes it in the demo.
+      const saved = read().day.pickups.find((p) => p.id === pickup.id);
+      if (saved?.answer === 'NOT_RECOGNIZED') return fail('ALREADY_REPORTED');
       const answer = authorized ? 'RECOGNIZED' : 'NOT_RECOGNIZED';
       writeDay({
         pickups: read().day.pickups.map((p) => (p.id === pickup.id ? { ...p, answer } : p)),
       });
+      return ok(null);
     },
     async markAttemptSeen(id) {
       writeDay({
         attempts: read().day.attempts.map((a) => (a.id === id ? { ...a, seen: true } : a)),
       });
     },
-    async answerReminder(id) {
+    async answerReminder({ id, studentId }) {
       await wait();
       const person = me();
+      const { day } = read();
+      if (day.pickups.some((p) => p.studentId === studentId)) return fail('CLOSED');
       writeDay({
-        reminders: read().day.reminders.map((r) =>
-          r.id === id ? { ...r, answers: { ...r.answers, [person.id]: clock.now() } } : r,
+        reminders: day.reminders.map((r) =>
+          // Repeating it keeps the first answer.
+          r.id === id ? { ...r, answers: { [person.id]: clock.now(), ...r.answers } } : r,
         ),
       });
+      return ok(null);
     },
     subscribe(listener) {
       listeners.add(listener);
@@ -771,6 +799,8 @@ export function demoBackend(
           days.push({ day: start, entry: null, exit: null });
           continue;
         }
+        // Now and then nobody registers the exit.
+        const exitMissing = turn % 13 === 6;
         const dropper = turn % 2 === 0 ? GUARDIANS[0] : GUARDIANS[1];
         const [by, relationship, method] =
           turn % 7 === 2
@@ -787,14 +817,16 @@ export function demoBackend(
             by: dropper?.name ?? null,
             relationship: dropper?.relationship ?? null,
           },
-          exit: {
-            at: atTime(start, student.exitTime) + ((turn * 5) % 14) * MS_PER_MINUTE,
-            by,
-            relationship,
-            pickupId: `historial-${studentId}-${String(i)}`,
-            method,
-            photoUrl: SAMPLE_PHOTO,
-          },
+          exit: exitMissing
+            ? null
+            : {
+                at: atTime(start, student.exitTime) + ((turn * 5) % 14) * MS_PER_MINUTE,
+                by,
+                relationship,
+                pickupId: `historial-${studentId}-${String(i)}`,
+                method,
+                photoUrl: SAMPLE_PHOTO,
+              },
         });
       }
       return days;
@@ -838,7 +870,7 @@ export function demoBackend(
         method === 'CODE'
           ? { by: code?.recipientName ?? 'Miguel Torres', relationship: null }
           : { by: 'Ana Rojas', relationship: 'Madre' };
-      const pickup: Pickup = {
+      const pickup: DayRow['pickups'][number] = {
         id: newId(),
         studentId: id,
         at,
@@ -866,7 +898,7 @@ export function demoBackend(
       });
     },
     attempt(id) {
-      const attempt = { id: newId(), studentId: id, at: clock.now(), seen: false };
+      const attempt = { id: newId(), studentId: id, at: clock.now(), by: null, seen: false };
       writeDay({ attempts: [...read().day.attempts, attempt] });
       const { firstName } = student(id);
       notify({

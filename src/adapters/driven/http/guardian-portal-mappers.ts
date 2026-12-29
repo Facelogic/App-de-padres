@@ -16,13 +16,13 @@ import type {
 } from '@/domain/family/family';
 import { firstWord } from '@/domain/family/family';
 import type { DocumentType, HistoryDay, PickupCode, PickupPerson } from '@/domain/family/people';
-import { MS_PER_MINUTE, startOfDay, type Instant } from '@/domain/time/time';
+import { MS_PER_MINUTE } from '@/domain/time/time';
 import type {
   AttemptItemDto,
   DocumentTypeDto,
   EnrollmentRequestDto,
   FaceParametersDto,
-  HistoryItemDto,
+  HistoryDayDto,
   InvitationDto,
   MeDto,
   MeUpdateDto,
@@ -63,7 +63,7 @@ export const toProfile = (me: MeDto, students: readonly StudentLinkDto[]): Profi
   phone: me.phone,
   documentType: me.documentType,
   document: me.document,
-  school: { name: me.school.name, phone: null },
+  school: { name: me.school.name, phone: me.school.phone ?? null },
   children: students.map(toChild),
   face: { status: me.hasFaceEnrollment ? 'ACTIVE' : 'NOT_REGISTERED' },
   consents: {
@@ -105,10 +105,10 @@ export function toStudentDay(
   child: Child,
   me: string,
   detail: PickupDetailDto | null,
-  answer: PickupAnswer | null,
 ): StudentDay {
   const { student, pickup } = dto;
   const classroom = [student.grade, student.section].filter(Boolean).join(' ') || null;
+  const canAnswer = pickup?.recognition?.canAnswer ?? child.canManage;
   const toPickup = (p: NonNullable<StudentStatusDto['pickup']>): Pickup => ({
     id: p.pickupId,
     studentId: student.id,
@@ -118,7 +118,9 @@ export function toStudentDay(
     method: detail ? (METHODS[detail.method] ?? 'MANUAL') : null,
     place: detail?.station?.name ?? null,
     photoUrl: p.photoUrl,
-    answer,
+    answer: ANSWERS[p.recognition?.answer ?? ''] ?? null,
+    canAnswer,
+    canReport: p.recognition?.canDispute ?? canAnswer,
   });
   return {
     student: { ...child, classroom },
@@ -230,41 +232,34 @@ const ANSWERS: Readonly<Record<string, PickupAnswer>> = {
   DISPUTED: 'NOT_RECOGNIZED',
 };
 
-/** What this guardian answered to "¿lo reconoces?" about a pickup, on any phone. */
-export const answerOf = (dto: HistoryItemDto): PickupAnswer | null =>
-  ANSWERS[dto.recognition?.answer ?? ''] ?? null;
-
-/**
- * The pickups of `GET /history` → one day each, newest first. The API has no arrivals: the
- * days come with their exit only.
- */
-export function toHistoryDays(items: readonly HistoryItemDto[]): HistoryDay[] {
-  const days = new Map<Instant, HistoryDay>();
-  for (const item of items) {
-    const at = Date.parse(item.occurredAt);
-    const day = startOfDay(at);
-    // The newest comes first: an earlier one of the same day does not replace it.
-    if (days.has(day)) continue;
-    days.set(day, {
-      day,
-      entry: null,
-      exit: {
-        at,
-        by: item.pickedUpBy || null,
-        relationship: item.relationship,
-        pickupId: item.pickupId,
-        method: METHODS[item.method] ?? 'MANUAL',
-        photoUrl: item.photoUrl,
+/** `GET /history/days` → one entry and one exit (the last) a day, newest first. */
+export const toHistoryDays = (items: readonly HistoryDayDto[]): HistoryDay[] =>
+  items
+    .map(({ date, arrival, pickups: [last] }) => ({
+      day: Date.parse(`${date}T00:00:00-05:00`),
+      entry: arrival && {
+        at: Date.parse(arrival.occurredAt),
+        by: arrival.droppedOffBy,
+        relationship: null,
       },
-    });
-  }
-  return [...days.values()].sort((a, b) => b.day - a.day);
-}
+      exit: last
+        ? {
+            at: Date.parse(last.occurredAt),
+            by: last.pickedUpBy || null,
+            relationship: last.relationship,
+            pickupId: last.pickupId,
+            method: METHODS[last.method] ?? 'MANUAL',
+            photoUrl: last.photoUrl,
+          }
+        : null,
+    }))
+    .sort((a, b) => b.day - a.day);
 
 export const toAttempt = (dto: AttemptItemDto, studentId: string, seen: boolean): Attempt => ({
   id: dto.pickupId,
   studentId,
   at: Date.parse(dto.occurredAt),
+  by: dto.attemptedBy?.trim() || null,
   seen,
 });
 
@@ -272,8 +267,6 @@ export const toAttempt = (dto: AttemptItemDto, studentId: string, seen: boolean)
 export interface ReminderReader {
   readonly name: string;
   readonly relationship: string;
-  /** When they answered "Ya voy en camino" to the reminder, on this phone. */
-  readonly answeredAt: (reminderId: string) => Instant | null;
 }
 
 /**
@@ -304,11 +297,19 @@ export function toReminder(
             relationship: me.relationship,
             isMe: true,
             sentAt: at,
-            answeredAt: me.answeredAt(id),
           },
         ]
       : [],
+    onMyWay: dto.onMyWay.map((a) => ({
+      name: a.name,
+      relationship: a.relationship,
+      isMe: a.byMe,
+      at: Date.parse(a.respondedAt),
+    })),
+    canAnswer: sent.some((i) => i.receivedByMe),
     nextAt:
-      last.attemptNumber < last.total ? at + dto.settings.intervalMinutes * MS_PER_MINUTE : null,
+      dto.onMyWay.length === 0 && last.attemptNumber < last.total
+        ? at + dto.settings.intervalMinutes * MS_PER_MINUTE
+        : null,
   };
 }

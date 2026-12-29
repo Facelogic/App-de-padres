@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { Link, useParams } from 'react-router';
 import { MS_PER_MINUTE, atTime, dateOf, timeOf } from '@/domain/time/time';
 import { Screen } from '../../components/Layout';
@@ -20,6 +21,7 @@ export function ReminderScreen() {
   const profile = useProfile();
   const { day, failed, reload } = useToday();
   const { busy, error, run } = useAction();
+  const [closed, setClosed] = useState(false);
   const reminder = day?.reminders.find((r) => r.id === id);
   const found = day?.students.find((s) => s.student.id === reminder?.studentId);
   if (!reminder || !found) {
@@ -31,8 +33,14 @@ export function ReminderScreen() {
   const late = exitTime
     ? Math.floor((reminder.at - atTime(reminder.at, exitTime)) / MS_PER_MINUTE)
     : 0;
-  const mine = reminder.recipients.find((r) => r.isMe);
-  const answered = mine?.answeredAt != null;
+  const answered = reminder.onMyWay.some((a) => a.isMe);
+  const answer = () =>
+    run(async () => {
+      const result = await app.ports.family.answerReminder(reminder);
+      setClosed(!result.ok);
+      // The other tutors' answers, or the exit that closed the reminder.
+      await reload();
+    });
 
   return (
     <Screen
@@ -57,40 +65,56 @@ export function ReminderScreen() {
         </p>
         {!pickup && <p>Está con el personal de la puerta.</p>}
       </section>
-      <ErrorText>{error}</ErrorText>
+      <ErrorText>
+        {error ??
+          (closed && !pickup
+            ? 'Este aviso ya no admite respuesta. Si tienes dudas, llama al colegio.'
+            : null)}
+      </ErrorText>
       {!pickup && (
         <>
-          <button
-            className="button primary"
-            disabled={busy || answered}
-            onClick={() => void run(() => app.ports.family.answerReminder(id))}
-          >
-            {answered ? 'Respondiste que ya vas' : 'Ya voy en camino'}
-          </button>
+          {reminder.canAnswer && !closed && (
+            <button
+              className="button primary"
+              disabled={busy || answered}
+              onClick={() => void answer()}
+            >
+              {answered ? 'Respondiste que ya vas' : 'Ya voy en camino'}
+            </button>
+          )}
           <Link className="button secondary" to="/codigo">
             Generar un código para otra persona
           </Link>
           <CallLink school={profile.school} className="link centered" />
         </>
       )}
+      {reminder.onMyWay.length > 0 && (
+        <section className="card">
+          <h2>{pickup ? 'Respondieron «Ya voy en camino»' : 'Ya van en camino'}</h2>
+          {reminder.onMyWay.map((a) => (
+            <div key={a.name} className="row">
+              <span>
+                {a.isMe ? 'Tú, ' : ''}
+                {a.name} ({a.relationship})
+              </span>
+              <span className="answered">{timeOf(a.at)}</span>
+            </div>
+          ))}
+          {!pickup && (
+            <p className="small">El colegio ya lo sabe. Hoy no enviará más recordatorios.</p>
+          )}
+        </section>
+      )}
       {reminder.recipients.length > 0 && (
         <section className="card">
           <h2>Este aviso llegó a</h2>
           {reminder.recipients.map((r) => (
-            <div key={r.name}>
-              <div className="row">
-                <span>
-                  {r.isMe ? 'Tú, ' : ''}
-                  {r.name} ({r.relationship})
-                </span>
-                <span>{timeOf(r.sentAt)}</span>
-              </div>
-              {r.answeredAt !== null && (
-                <p className="answered">
-                  {r.isMe ? 'Respondiste' : 'Respondió'} a las {timeOf(r.answeredAt)}: «Ya voy en
-                  camino»
-                </p>
-              )}
+            <div key={r.name} className="row">
+              <span>
+                {r.isMe ? 'Tú, ' : ''}
+                {r.name} ({r.relationship})
+              </span>
+              <span>{timeOf(r.sentAt)}</span>
             </div>
           ))}
         </section>

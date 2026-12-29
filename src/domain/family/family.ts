@@ -61,8 +61,12 @@ export interface Pickup {
   readonly place: string | null;
   /** Temporary; null without a photo, expired, or not allowed. */
   readonly photoUrl: string | null;
-  /** What this guardian answered, on this device. */
+  /** What this guardian answered, on any phone. */
   readonly answer: PickupAnswer | null;
+  /** A tutor who can still answer: not while the school has their own report open. */
+  readonly canAnswer: boolean;
+  /** They can also answer that they do not recognize the person: the school may turn it off. */
+  readonly canReport: boolean;
 }
 
 /** As `GET /students/:id/status` names it. */
@@ -86,6 +90,8 @@ export interface Attempt {
   readonly id: string;
   readonly studentId: string;
   readonly at: Instant;
+  /** The name the door wrote down; null when it is not known. */
+  readonly by: string | null;
   readonly seen: boolean;
 }
 
@@ -94,7 +100,14 @@ export interface Recipient {
   readonly relationship: string;
   readonly isMe: boolean;
   readonly sentAt: Instant;
-  readonly answeredAt: Instant | null;
+}
+
+/** Someone who answered "Ya voy en camino". */
+export interface OnMyWay {
+  readonly name: string;
+  readonly relationship: string;
+  readonly isMe: boolean;
+  readonly at: Instant;
 }
 
 export interface Reminder {
@@ -103,7 +116,11 @@ export interface Reminder {
   readonly at: Instant;
   /** Who got it, as far as the app knows (the API only says whether this guardian did). */
   readonly recipients: readonly Recipient[];
-  /** When the next one goes out if nobody picks the student up; null: it was the last. */
+  /** Every tutor who answered today. The first answer stops the day's reminders. */
+  readonly onMyWay: readonly OnMyWay[];
+  /** Only who got one of the day's reminders can answer. */
+  readonly canAnswer: boolean;
+  /** When the next one goes out if nobody picks the student up; null: there are no more. */
   readonly nextAt: Instant | null;
 }
 
@@ -120,9 +137,7 @@ const hasLeft = (day: FamilyDay, studentId: string) =>
 export const pendingAttempts = (day: FamilyDay) => day.attempts.filter((a) => !a.seen);
 
 export const pendingReminders = (day: FamilyDay) =>
-  day.reminders.filter(
-    (r) => !hasLeft(day, r.studentId) && r.recipients.every((p) => p.answeredAt === null),
-  );
+  day.reminders.filter((r) => !hasLeft(day, r.studentId) && r.onMyWay.length === 0);
 
 export const initials = (name: string) =>
   name

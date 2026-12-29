@@ -17,7 +17,6 @@ export function DemoPanel({ demo }: { readonly demo: DemoControls }) {
   const reset = () => {
     demo.reset();
     localStorage.removeItem('parents.device');
-    localStorage.removeItem('parents.answers');
     localStorage.removeItem('parents.codes');
     window.location.assign('/');
   };

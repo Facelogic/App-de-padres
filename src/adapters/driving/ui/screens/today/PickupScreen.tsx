@@ -1,12 +1,21 @@
+import { useState } from 'react';
 import { useNavigate, useParams } from 'react-router';
+import type { RectifyError } from '@/application/ports';
 import { dateOf, timeOf, weekdayOf } from '@/domain/time/time';
 import { Screen } from '../../components/Layout';
-import { Badge, ErrorText, PickupPhoto } from '../../components/Pieces';
+import { Badge, CallLink, ErrorText, PickupPhoto } from '../../components/Pieces';
 import { useApp, useProfile } from '../../hooks/app-context';
 import { useAction } from '../../hooks/useAction';
 import { useToday } from '../../hooks/useToday';
 import { NotFound } from './NotFound';
 import { METHOD_LONG, collector } from './pickup-text';
+
+const REFUSED: Readonly<Record<RectifyError, string>> = {
+  ALREADY_REPORTED:
+    'No se guardó tu respuesta: otro tutor ya reportó esta salida y el colegio la está revisando. Si tienes algo que decirle, llama al colegio.',
+  NOT_ALLOWED:
+    'No se guardó tu respuesta: el colegio no la recibe desde la app. Si no reconoces a esta persona, llama al colegio ahora.',
+};
 
 const capital = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 
@@ -17,24 +26,30 @@ export function PickupScreen() {
   const navigate = useNavigate();
   const { day, failed, reload } = useToday();
   const { busy, error, run } = useAction();
+  const [refused, setRefused] = useState<RectifyError | null>(null);
   const found = day?.students.find((s) => s.pickup?.id === id);
   const pickup = found?.pickup;
   if (!found || !pickup) {
     return <NotFound title="Salida" day={day} failed={failed} reload={() => void reload()} />;
   }
   const { student } = found;
-  // Only tutors confirm a pickup (rectify).
-  const canAnswer = student.canManage;
+  const reported = pickup.answer === 'NOT_RECOGNIZED';
 
   const confirm = () =>
     run(async () => {
-      await app.ports.family.rectify(pickup, true);
+      setRefused(null);
+      const result = await app.ports.family.rectify(pickup, true);
+      if (!result.ok) setRefused(result.error);
       await reload();
     });
   const report = () =>
     run(async () => {
-      await app.ports.family.rectify(pickup, false);
-      void navigate(`/salida/${id}/alerta`, { replace: true });
+      setRefused(null);
+      const result = await app.ports.family.rectify(pickup, false);
+      if (!result.ok) setRefused(result.error);
+      if (result.ok) void navigate(`/salida/${id}/alerta`, { replace: true });
+      // The report may be this guardian's own, sent from another phone.
+      else await reload();
     });
 
   return (
@@ -83,18 +98,19 @@ export function PickupScreen() {
           </div>
         </dl>
       </section>
-      <ErrorText>{error}</ErrorText>
+      <ErrorText>{error ?? (refused && !reported ? REFUSED[refused] : null)}</ErrorText>
+      {refused && !reported && <CallLink school={profile.school} className="button danger" />}
       {pickup.answer === 'RECOGNIZED' && <Badge tone="success">Confirmaste esta salida</Badge>}
-      {canAnswer &&
-        (pickup.answer === 'NOT_RECOGNIZED' ? (
-          <button
-            className="button danger-outline"
-            onClick={() => void navigate(`/salida/${id}/alerta`)}
-          >
-            Ver la alerta que enviaste
-          </button>
-        ) : (
-          <div className="button-pair">
+      {reported ? (
+        <button
+          className="button danger-outline"
+          onClick={() => void navigate(`/salida/${id}/alerta`)}
+        >
+          Ver la alerta que enviaste
+        </button>
+      ) : (
+        pickup.canAnswer && (
+          <div className={pickup.canReport ? 'button-pair' : 'stack'}>
             <button
               className="button secondary"
               disabled={busy || pickup.answer === 'RECOGNIZED'}
@@ -102,12 +118,25 @@ export function PickupScreen() {
             >
               Todo bien
             </button>
-            <button className="button danger-outline" disabled={busy} onClick={() => void report()}>
-              No reconozco a esta persona
-            </button>
+            {pickup.canReport && (
+              <button
+                className="button danger-outline"
+                disabled={busy}
+                onClick={() => void report()}
+              >
+                No reconozco a esta persona
+              </button>
+            )}
           </div>
-        ))}
-      {canAnswer && (
+        )
+      )}
+      {pickup.canAnswer && !pickup.canReport && !reported && !refused && (
+        <>
+          <p className="small">¿No reconoces a esta persona? Llama al colegio ahora.</p>
+          <CallLink school={profile.school} className="button danger-outline" />
+        </>
+      )}
+      {pickup.canReport && !reported && (
         <p className="small">
           Si tocas «No reconozco», el colegio recibe una alerta urgente con la foto de la salida.
         </p>
