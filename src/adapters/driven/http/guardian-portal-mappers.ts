@@ -5,6 +5,7 @@ import type { CaptureSettings } from '@/domain/face/face-capture-model';
 import type {
   Attempt,
   Child,
+  CodeValidity,
   Consents,
   Pickup,
   PickupAnswer,
@@ -15,7 +16,13 @@ import type {
   ValidationMethod,
 } from '@/domain/family/family';
 import { firstWord } from '@/domain/family/family';
-import type { DocumentType, HistoryDay, PickupCode, PickupPerson } from '@/domain/family/people';
+import type {
+  DocumentType,
+  HistoryDay,
+  PickupCode,
+  PickupPerson,
+  SchoolMessage,
+} from '@/domain/family/people';
 import { MS_PER_MINUTE } from '@/domain/time/time';
 import type {
   AttemptItemDto,
@@ -30,10 +37,26 @@ import type {
   PickupCodeItemDto,
   PickupDetailDto,
   RemindersDto,
+  SchoolMessageDto,
   StudentGuardianDto,
   StudentLinkDto,
   StudentStatusDto,
 } from './guardian-portal-dto';
+
+/** The backend has no "Importante" or "Enterado": those stay empty. */
+export const toSchoolMessage = (dto: SchoolMessageDto): SchoolMessage => ({
+  id: dto.id,
+  from: dto.sentBy,
+  audience: dto.audience,
+  at: Date.parse(dto.sentAt),
+  title: dto.title,
+  // An empty line separates paragraphs; a single line break stays inside its paragraph.
+  paragraphs: dto.body.split(/\n\s*\n/).filter((p) => p.trim() !== ''),
+  important: false,
+  askAcknowledgement: false,
+  read: dto.readAt !== null,
+  acknowledgedAt: null,
+});
 
 export const toInvitation = (dto: InvitationDto, code: string): Invitation => ({
   document: dto.document,
@@ -55,6 +78,8 @@ export const toChild = (dto: StudentLinkDto): Child => ({
   canManage: dto.canManage,
 });
 
+const CODE_VALIDITIES: readonly CodeValidity[] = ['UNTIL_18H', 'FOUR_HOURS'];
+
 export const toProfile = (me: MeDto, students: readonly StudentLinkDto[]): Profile => ({
   guardianId: me.guardianId,
   name: me.name,
@@ -63,7 +88,11 @@ export const toProfile = (me: MeDto, students: readonly StudentLinkDto[]): Profi
   phone: me.phone,
   documentType: me.documentType,
   document: me.document,
-  school: { name: me.school.name, phone: me.school.phone ?? null },
+  school: {
+    name: me.school.name,
+    phone: me.school.phone ?? null,
+    codeValidity: CODE_VALIDITIES.find((v) => v === me.school.codeValidity) ?? null,
+  },
   children: students.map(toChild),
   face: { status: me.hasFaceEnrollment ? 'ACTIVE' : 'NOT_REGISTERED' },
   consents: {
@@ -97,6 +126,9 @@ const METHODS: Readonly<Record<string, ValidationMethod>> = {
   UNACCOMPANIED: 'ALONE',
 };
 
+/** What the door writes as `pickedUpBy` when the student leaves on their own. */
+const LEFT_ALONE = 'Salió solo';
+
 const withRelationship = (name: string, relationship: string | null) =>
   relationship ? `${name} (${relationship})` : name;
 
@@ -115,7 +147,12 @@ export function toStudentDay(
     at: Date.parse(p.occurredAt),
     by: p.pickedUpBy,
     relationship: p.relationship,
-    method: detail ? (METHODS[detail.method] ?? 'MANUAL') : null,
+    // Without the detail, only a student who left alone is known.
+    method: detail
+      ? (METHODS[detail.method] ?? 'MANUAL')
+      : p.pickedUpBy === LEFT_ALONE
+        ? 'ALONE'
+        : null,
     place: detail?.station?.name ?? null,
     photoUrl: p.photoUrl,
     answer: ANSWERS[p.recognition?.answer ?? ''] ?? null,
@@ -305,11 +342,15 @@ export function toReminder(
       relationship: a.relationship,
       isMe: a.byMe,
       at: Date.parse(a.respondedAt),
+      pausedUntil: Date.parse(a.pausedUntil),
     })),
     canAnswer: sent.some((i) => i.receivedByMe),
     nextAt:
-      dto.onMyWay.length === 0 && last.attemptNumber < last.total
-        ? at + dto.settings.intervalMinutes * MS_PER_MINUTE
+      last.attemptNumber < last.total
+        ? Math.max(
+            at + dto.settings.intervalMinutes * MS_PER_MINUTE,
+            ...dto.onMyWay.map((a) => Date.parse(a.pausedUntil)),
+          )
         : null,
   };
 }

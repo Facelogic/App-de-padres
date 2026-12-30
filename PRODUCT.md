@@ -57,9 +57,8 @@ de mensajería escolar: es la confirmación de cada recojo.
   Historial y Cuenta completa (datos, lo que guarda el colegio, autorizaciones).
 - Con el backend (desde su commit 51a0e17): historial (solo salidas), intentos no autorizados,
   recordatorios, avisos Web Push, la respuesta a «¿lo reconoces?» desde cualquier celular, y la
-  lista y anulación de códigos. Mensajes del colegio sigue solo en la demo.
-- El backend aún no ofrece: mensajes del colegio a las familias, entradas en el historial,
-  respuesta «Ya voy en camino», ni teléfono del colegio.
+  lista y anulación de códigos. Desde el commit e860b2e, también los mensajes del colegio.
+- «Ya voy en camino» pausa los recordatorios 30 minutos; después se puede responder otra vez.
 - Recuperar contraseña: enlace por correo (`/recuperar#token=…`, vence en 1 hora); al guardar la
   nueva, entra con ella y se cierran las demás sesiones.
 - Los adultos que agrega un tutor reciben invitación por correo; el backend dice que no reciben

@@ -33,14 +33,6 @@ export function MessagesScreen() {
     >
       {data === undefined ? (
         <DayPlaceholder failed={failed} retry={() => void reload()} />
-      ) : data === null ? (
-        <section className="card soft">
-          <h2>Pronto, los avisos del colegio</h2>
-          <p className="small">
-            Aquí llegarán los mensajes de {profile.school.name} para las familias. Mientras tanto,
-            el colegio te escribe por sus canales de siempre.
-          </p>
-        </section>
       ) : data.length === 0 ? (
         <section className="card soft">
           <h2>Sin mensajes</h2>
@@ -56,7 +48,8 @@ export function MessagesScreen() {
               >
                 <div className="row">
                   <span className="small">
-                    {m.from} · {m.audience}
+                    {m.from ? `${m.from} · ` : ''}
+                    {m.audience}
                   </span>
                   <span className="small">{whenOf(m.at, now)}</span>
                 </div>
@@ -67,7 +60,7 @@ export function MessagesScreen() {
                   </h2>
                   <NextIcon />
                 </div>
-                <p className="small excerpt">{m.paragraphs[0]}</p>
+                <p className="small excerpt">{m.paragraphs.join(' ')}</p>
                 <MessageStatus message={m} />
               </Link>
             </li>

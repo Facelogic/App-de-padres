@@ -146,7 +146,12 @@ export function AddPersonScreen() {
       back="/quien-recoge"
       tab="/quien-recoge"
     >
-      {!types.data ? (
+      {managed.length === 0 ? (
+        <section className="card">
+          <h2>Solo un tutor puede agregar personas</h2>
+          <p className="small">Pídeselo a un tutor de los alumnos o llama al colegio.</p>
+        </section>
+      ) : !types.data ? (
         <DayPlaceholder failed={types.failed} retry={() => void types.reload()} />
       ) : (
         <form className="form" onSubmit={submit} noValidate>

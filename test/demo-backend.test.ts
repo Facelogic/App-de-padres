@@ -130,15 +130,25 @@ describe('the day', () => {
     b.controls.remind('sofia');
     const day = await b.family.today();
     expect(pendingAttempts(day)).toHaveLength(1);
-    expect(pendingReminders(day)).toHaveLength(1);
+    expect(pendingReminders(day, now)).toHaveLength(1);
     await b.family.markAttemptSeen(day.attempts[0]?.id ?? '');
     const reminder = day.reminders[0];
     if (!reminder) throw new Error('no reminder');
     expect(await b.family.answerReminder(reminder)).toEqual({ ok: true, value: null });
     const after = await b.family.today();
-    expect(after.reminders[0]).toMatchObject({ nextAt: null, onMyWay: [{ isMe: true, at: now }] });
+    expect(after.reminders[0]).toMatchObject({
+      nextAt: now + 30 * MS_PER_MINUTE,
+      onMyWay: [{ isMe: true, at: now, pausedUntil: now + 30 * MS_PER_MINUTE }],
+    });
     expect(pendingAttempts(after)).toHaveLength(0);
-    expect(pendingReminders(after)).toHaveLength(0);
+    expect(pendingReminders(after, now)).toHaveLength(0);
+    // Still at school when the pause ends: the notice is back, and answering starts another pause.
+    now += 30 * MS_PER_MINUTE;
+    expect(pendingReminders(after, now)).toHaveLength(1);
+    expect(await b.family.answerReminder(reminder)).toEqual({ ok: true, value: null });
+    const again = await b.family.today();
+    expect(again.reminders[0]?.onMyWay).toMatchObject([{ isMe: true, at: now }]);
+    expect(pendingReminders(again, now)).toHaveLength(0);
   });
   it('never shows times that have not come yet', async () => {
     now = startOfDay(now) + 60 * MS_PER_MINUTE; // 01:00
@@ -205,13 +215,13 @@ describe('phase 2', () => {
     await expect(b.people.remove('sofia', 'ana')).rejects.toThrow('403');
   });
 
-  it('makes codes for 12 hours, two per student a day, and the exit uses them', async () => {
+  it('makes codes for 4 hours, two per student a day, and the exit uses them', async () => {
     const b = await entered();
     const rosa = { name: 'Rosa Quispe', documentType: dni, document: '43218765' };
     const made = await b.codes.create('sofia', rosa);
     if (!made.ok) throw new Error('code refused');
     expect(made.value.code).toMatch(/^[A-Z2-9]{8}$/);
-    expect(made.value.expiresAt - made.value.createdAt).toBe(12 * 60 * MS_PER_MINUTE);
+    expect(made.value.expiresAt - made.value.createdAt).toBe(4 * 60 * MS_PER_MINUTE);
     expect(await b.codes.mine()).toHaveLength(1);
     await b.codes.create('sofia', rosa);
     expect(await b.codes.create('sofia', rosa)).toEqual({ ok: false, error: 'LIMIT' });
@@ -223,11 +233,13 @@ describe('phase 2', () => {
 
   it('keeps messages read and acknowledged per guardian', async () => {
     const b = await entered();
-    const list = (await b.messages.list()) ?? [];
+    const list = await b.messages.list();
     expect(list.filter((m) => !m.read)).toHaveLength(1);
+    expect(await b.messages.unread()).toBe(1);
     await b.messages.markRead('clausura');
     await b.messages.acknowledge('clausura');
-    const after = (await b.messages.list())?.find((m) => m.id === 'clausura');
+    expect(await b.messages.unread()).toBe(0);
+    const after = (await b.messages.list()).find((m) => m.id === 'clausura');
     expect(after?.read).toBe(true);
     expect(after?.acknowledgedAt).toBe(now);
   });

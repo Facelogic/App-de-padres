@@ -423,6 +423,7 @@ describe('the day', () => {
             relationship: 'Padre',
             byMe: false,
             respondedAt: '2026-12-11T19:05:00.000Z',
+            pausedUntil: '2026-12-11T19:35:00.000Z',
           },
         ],
         items: [
@@ -444,7 +445,8 @@ describe('the day', () => {
     if (!reminder) throw new Error('no reminder');
     expect(reminder).toMatchObject({
       canAnswer: false,
-      nextAt: null,
+      // Not at 14:30: the answer pauses it until 14:35.
+      nextAt: Date.parse('2026-12-11T19:35:00.000Z'),
       recipients: [],
       onMyWay: [
         {
@@ -452,10 +454,12 @@ describe('the day', () => {
           relationship: 'Padre',
           isMe: false,
           at: Date.parse('2026-12-11T19:05:00.000Z'),
+          pausedUntil: Date.parse('2026-12-11T19:35:00.000Z'),
         },
       ],
     });
-    expect(pendingReminders(day)).toHaveLength(0);
+    expect(pendingReminders(day, Date.parse('2026-12-11T19:34:00.000Z'))).toHaveLength(0);
+    expect(pendingReminders(day, Date.parse('2026-12-11T19:35:00.000Z'))).toHaveLength(1);
     expect(await api.family.answerReminder(reminder)).toEqual({ ok: false, error: 'CLOSED' });
   });
 
@@ -825,6 +829,7 @@ describe('phase 2 screens', () => {
     for (const [status, reason] of [
       [403, 'NOT_ALLOWED'],
       [409, 'LIMIT'],
+      [422, 'CLOSED_TODAY'],
     ] as const) {
       const refused = fakeApi({
         [`POST ${P}/students/st1/pickup-codes`]: [status, { error: '…' }],
@@ -873,10 +878,49 @@ describe('phase 2 screens', () => {
     }
   });
 
-  it('has no school messages: the API only has the app notices', async () => {
-    const api = fakeApi({});
-    expect(await api.messages.list()).toBeNull();
-    expect(api.calls).toHaveLength(0);
+  it("reads the school's messages and their unread count", async () => {
+    const item = (id: string, audience: string, read: boolean) => ({
+      id,
+      title: 'Reunión',
+      body: 'Estimadas familias:\n\nTraer:\n- cuaderno\n- lápiz\n',
+      sentBy: read ? null : 'Ana Quispe',
+      audience,
+      sentAt: '2026-12-30T15:00:00.000Z',
+      readAt: read ? '2026-12-30T16:00:00.000Z' : null,
+    });
+    const page = (items: unknown[]) =>
+      ok({ items, pagination: { page: 1, pageSize: 100, total: 2, totalPages: 1 }, unread: 7 });
+    const api = fakeApi({
+      [`GET ${P}/messages?pageSize=100`]: page([
+        item('m2', '1° A Primaria', false),
+        item('m1', 'Todo el colegio', true),
+      ]),
+      [`GET ${P}/messages?pageSize=1`]: page([]),
+    });
+    const [second, first] = await api.messages.list();
+    expect(second).toMatchObject({
+      id: 'm2',
+      from: 'Ana Quispe',
+      audience: '1° A Primaria',
+      at: Date.parse('2026-12-30T15:00:00.000Z'),
+      paragraphs: ['Estimadas familias:', 'Traer:\n- cuaderno\n- lápiz\n'],
+      read: false,
+      askAcknowledgement: false,
+    });
+    expect(first).toMatchObject({ from: null, audience: 'Todo el colegio', read: true });
+    expect(await api.messages.unread()).toBe(7);
+  });
+
+  it('a message read tells the open screens, only once it is saved', async () => {
+    const api = fakeApi({ [`POST ${P}/messages/m1/read`]: ok({ id: 'm1' }) });
+    let changes = 0;
+    const stop = api.family.subscribe(() => void (changes += 1));
+    await api.messages.markRead('m1');
+    expect(changes).toBe(1);
+    await expect(api.messages.markRead('deleted')).rejects.toThrow();
+    stop();
+    await api.messages.markRead('m1');
+    expect(changes).toBe(1);
   });
 
   it('reads the history of the last 30 days: the entry and the last exit of each day', async () => {

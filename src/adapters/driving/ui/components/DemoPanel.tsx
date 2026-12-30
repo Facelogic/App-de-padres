@@ -76,10 +76,7 @@ export function DemoPanel({ demo }: { readonly demo: DemoControls }) {
               <button onClick={act(() => demo.attempt('sofia'))}>Intento no autorizado</button>
               <button onClick={act(() => demo.remind('sofia'))}>Sofía sin recoger</button>
             </div>
-            <p className="small">
-              «Sale con código» usa el último código que generaste. Los mensajes del colegio todavía
-              no existen en el backend.
-            </p>
+            <p className="small">«Sale con código» usa el último código que generaste.</p>
           </>
         )}
         <button className="link danger" onClick={reset}>

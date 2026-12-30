@@ -7,7 +7,7 @@ import { Screen } from '../../components/Layout';
 import { DayPlaceholder, PickupPhoto } from '../../components/Pieces';
 import { useApp, useProfile } from '../../hooks/app-context';
 import { useLoad } from '../../hooks/useLoad';
-import { METHOD_SHORT } from '../today/pickup-text';
+import { METHOD_SHORT, capital, leftAlone } from '../today/pickup-text';
 
 const withRelationship = (name: string | null, relationship: string | null) =>
   name ? (relationship ? `${name} (${relationship})` : name) : null;
@@ -52,8 +52,10 @@ function Day({
               <div className="moment">
                 <strong>Salida {timeOf(exit.at)}</strong>
                 <p className="small">
-                  {picked}
-                  {exit.method ? `, ${METHOD_SHORT[exit.method]}` : ''}.
+                  {leftAlone(exit)
+                    ? capital(METHOD_SHORT.ALONE)
+                    : `${picked ?? 'No se anotó quién recogió'}${exit.method ? `, ${METHOD_SHORT[exit.method]}` : ''}`}
+                  .
                 </p>
                 {exit.photoUrl && (
                   <details>

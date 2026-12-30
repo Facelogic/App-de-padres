@@ -1,7 +1,7 @@
-import { useEffect, useState } from 'react';
 import { Link } from 'react-router';
 import { needsRegistration } from '@/domain/face/face-registration';
 import {
+  isInSchool,
   listOf,
   pendingAttempts,
   pendingReminders,
@@ -14,18 +14,9 @@ import { NextIcon } from '../../components/Icons';
 import { Screen } from '../../components/Layout';
 import { Avatar, Badge, DayPlaceholder, PickupPhoto } from '../../components/Pieces';
 import { useApp, useProfile } from '../../hooks/app-context';
+import { useNow } from '../../hooks/useNow';
 import { useToday } from '../../hooks/useToday';
-import { METHOD_SHORT, collector } from './pickup-text';
-
-function useNow() {
-  const { clock } = useApp().app.ports;
-  const [now, setNow] = useState(() => clock.now());
-  useEffect(() => {
-    const timer = setInterval(() => setNow(clock.now()), 15_000);
-    return () => clearInterval(timer);
-  }, [clock]);
-  return now;
-}
+import { METHOD_SHORT, collector, exitText, leftAlone, photoLabel } from './pickup-text';
 
 function Banner({
   to,
@@ -52,12 +43,15 @@ function Banner({
 }
 
 function Pending({ day, profile }: { readonly day: FamilyDay; readonly profile: Profile }) {
+  const now = useNow();
   const name = (id: string) => profile.children.find((c) => c.id === id)?.firstName ?? '';
   const whereabouts = (id: string) => {
-    const pickup = day.students.find((s) => s.student.id === id)?.pickup;
-    return pickup
-      ? `${name(id)} salió a las ${timeOf(pickup.at)} con ${pickup.by}.`
-      : `${name(id)} sigue en el colegio con el personal.`;
+    const student = day.students.find((s) => s.student.id === id);
+    const pickup = student?.pickup;
+    if (pickup) return `${name(id)} ${exitText(pickup)}.`;
+    return student && isInSchool(student.state)
+      ? `${name(id)} sigue en el colegio con el personal.`
+      : `${name(id)} no salió con esa persona.`;
   };
   return (
     <>
@@ -71,7 +65,7 @@ function Pending({ day, profile }: { readonly day: FamilyDay; readonly profile: 
           {`${timeOf(a.at)}. ${whereabouts(a.studentId)}`}
         </Banner>
       ))}
-      {pendingReminders(day).map((r) => (
+      {pendingReminders(day, now).map((r) => (
         <Banner
           key={r.id}
           to={`/recordatorio/${r.id}`}
@@ -122,20 +116,30 @@ function StudentCard({ day }: { readonly day: StudentDay }) {
       </div>
       {pickup ? (
         <>
-          <PickupPhoto
-            url={pickup.photoUrl}
-            label={`Foto de la salida: ${pickup.by} con ${student.firstName}`}
-          />
+          <PickupPhoto url={pickup.photoUrl} label={photoLabel(pickup, student.firstName)} />
           <p>
-            Recogido por <strong>{collector(pickup)}</strong>
-            {pickup.method ? `, ${METHOD_SHORT[pickup.method]}` : ''}. {arrived}
+            {leftAlone(pickup) ? (
+              <>
+                Salió <strong>sin acompañante</strong>.
+              </>
+            ) : (
+              <>
+                Recogido por <strong>{collector(pickup)}</strong>
+                {pickup.method ? `, ${METHOD_SHORT[pickup.method]}` : ''}.
+              </>
+            )}{' '}
+            {arrived}
           </p>
           {pickup.answer === 'NOT_RECOGNIZED' && (
-            <Badge tone="danger">Avisaste que no reconoces a esta persona</Badge>
+            <Badge tone="danger">
+              {leftAlone(pickup)
+                ? 'Avisaste que no autorizaste esta salida'
+                : 'Avisaste que no reconoces a esta persona'}
+            </Badge>
           )}
           <div className="links">
             <Link className="link" to={`/salida/${pickup.id}`}>
-              Ver foto y datos
+              {pickup.photoUrl ? 'Ver foto y datos' : 'Ver datos'}
             </Link>
             <Link className="link" to={`/historial?alumno=${student.id}`}>
               Historial
@@ -182,7 +186,7 @@ export function TodayScreen() {
         active ? (
           <Badge tone="outline">Avisos activos</Badge>
         ) : (
-          <Link to="/cuenta" className="banner">
+          <Link to="/cuenta" className="banner tap">
             <Badge tone="notice">Avisos apagados</Badge>
           </Link>
         )
@@ -206,15 +210,17 @@ export function TodayScreen() {
               <p className="small">Pide al colegio que te vincule a tus hijos.</p>
             </section>
           )}
-          <section className="card">
-            <h2>¿Otra persona recogerá hoy?</h2>
-            <p className="small">
-              Genera un código temporal para esa persona. Solo necesita su documento.
-            </p>
-            <Link className="button primary" to="/codigo">
-              Generar código de recojo
-            </Link>
-          </section>
+          {day.students.some((s) => !s.pickup) && (
+            <section className="card">
+              <h2>¿Otra persona recogerá hoy?</h2>
+              <p className="small">
+                Genera un código temporal para esa persona. Solo necesita su documento.
+              </p>
+              <Link className="button primary" to="/codigo">
+                Generar código de recojo
+              </Link>
+            </section>
+          )}
         </>
       ) : (
         <DayPlaceholder failed={failed} retry={() => void reload()} />

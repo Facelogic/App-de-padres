@@ -2,7 +2,11 @@
 import type { Child } from '@/domain/family/family';
 import type { DocumentType } from '@/domain/family/people';
 
-export const SCHOOL = { name: 'Colegio A', phone: '000000000' } as const;
+export const SCHOOL = {
+  name: 'Colegio A',
+  phone: '000000000',
+  codeValidity: 'FOUR_HOURS',
+} as const;
 export const DOOR = 'Puerta principal';
 
 export interface DemoStudent extends Omit<Child, 'relationship' | 'canManage'> {

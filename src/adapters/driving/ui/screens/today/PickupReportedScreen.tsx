@@ -7,6 +7,7 @@ import { useApp, useProfile } from '../../hooks/app-context';
 import { useAction } from '../../hooks/useAction';
 import { useToday } from '../../hooks/useToday';
 import { NotFound } from './NotFound';
+import { leftAlone } from './pickup-text';
 
 export function PickupReportedScreen() {
   const { id = '' } = useParams();
@@ -22,6 +23,7 @@ export function PickupReportedScreen() {
     return <NotFound title="Salida" day={day} failed={failed} reload={() => void reload()} />;
   }
   const { firstName } = found.student;
+  const alone = leftAlone(pickup);
   const withdraw = () =>
     run(async () => {
       const result = await app.ports.family.rectify(pickup, true);
@@ -43,13 +45,14 @@ export function PickupReportedScreen() {
           <p className="small">
             ¿Fue un error?{' '}
             <button className="link" disabled={busy} onClick={() => void withdraw()}>
-              Sí conozco a esta persona
+              {alone ? 'Sí autoricé esta salida' : 'Sí conozco a esta persona'}
             </button>
             . El colegio verá tu respuesta.
           </p>
         ) : (
           <p className="small">
-            ¿Fue un error? Llama al colegio y diles que sí conoces a esta persona. La alerta sigue
+            ¿Fue un error? Llama al colegio y diles que{' '}
+            {alone ? 'sí autorizaste esta salida' : 'sí conoces a esta persona'}. La alerta sigue
             abierta hasta que ellos la cierren.
           </p>
         )
@@ -60,8 +63,8 @@ export function PickupReportedScreen() {
       </div>
       <h2 className="big-title">Avisamos al colegio</h2>
       <p className="lead">
-        El colegio recibió una <strong>alerta urgente</strong> con la foto de la salida de{' '}
-        {firstName}.
+        El colegio recibió una <strong>alerta urgente</strong>
+        {pickup.photoUrl ? ' con la foto de' : ' por'} la salida de {firstName}.
       </p>
       <section className="card soft">
         <h2>Qué sigue</h2>

@@ -31,7 +31,7 @@ export function PickupPhoto({
   if (!url || broken === url) {
     return (
       <div className={`${className} empty`}>
-        <span>Sin foto: el colegio no la comparte o ya venció.</span>
+        <span>Sin foto: no se tomó, el colegio no la comparte o ya venció.</span>
       </div>
     );
   }
@@ -88,7 +88,7 @@ export function DayPlaceholder({
   return (
     <section className="card">
       <h2>No pudimos cargar la información</h2>
-      <p>Revisa tu internet y vuelve a intentarlo.</p>
+      <p>Revisa tu internet. Si está bien, vuelve a intentarlo en unos minutos.</p>
       <button className="button secondary" onClick={retry}>
         Reintentar
       </button>
