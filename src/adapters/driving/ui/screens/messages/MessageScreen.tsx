@@ -53,11 +53,14 @@ export function MessageScreen() {
             {message.important && <Badge tone="danger">Importante</Badge>}
             <h2 className="big-title">{message.title}</h2>
             <p className="small">
-              {message.from} del colegio · {whenOf(message.at, clock.now())} · Para{' '}
+              {message.from ? `${message.from} · ` : ''}
+              {whenOf(message.at, clock.now())} · Para{' '}
               {message.audience === 'Todo el colegio' ? 'todo el colegio' : message.audience}
             </p>
-            {message.paragraphs.map((p) => (
-              <p key={p}>{p}</p>
+            {message.paragraphs.map((p, i) => (
+              <p key={i} className="message-text">
+                {p}
+              </p>
             ))}
           </article>
           {message.askAcknowledgement &&

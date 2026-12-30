@@ -1,12 +1,21 @@
 /** What a parent follows during the day. */
 import type { FaceRegistration } from '../face/face-registration';
-import type { Instant } from '../time/time';
+import { atTime, type Instant } from '../time/time';
+
+/** How long the school's pickup codes last: until 18:00 of the day they are made, or 4 hours. */
+export type CodeValidity = 'UNTIL_18H' | 'FOUR_HOURS';
 
 export interface School {
   readonly name: string;
-  /** Not in the API yet: without it the app does not offer to call. */
+  /** Without it the app does not offer to call. */
   readonly phone: string | null;
+  /** Null when the API does not say it. */
+  readonly codeValidity: CodeValidity | null;
 }
+
+/** With codes until 18:00, none can be made from that time until the next day. */
+export const codesClosed = (validity: CodeValidity | null, now: Instant) =>
+  validity === 'UNTIL_18H' && now >= atTime(now, '18:00');
 
 /** A student the guardian is linked to (`GET /students`). */
 export interface Child {
@@ -105,9 +114,13 @@ export interface Recipient {
 /** Someone who answered "Ya voy en camino". */
 export interface OnMyWay {
   readonly name: string;
-  readonly relationship: string;
+  /** Null when the school no longer has it. */
+  readonly relationship: string | null;
   readonly isMe: boolean;
+  /** Their last answer. */
   readonly at: Instant;
+  /** The answer pauses the reminders until then; after it they can answer again. */
+  readonly pausedUntil: Instant;
 }
 
 export interface Reminder {
@@ -116,11 +129,11 @@ export interface Reminder {
   readonly at: Instant;
   /** Who got it, as far as the app knows (the API only says whether this guardian did). */
   readonly recipients: readonly Recipient[];
-  /** Every tutor who answered today. The first answer stops the day's reminders. */
+  /** Every tutor who answered today, once each. */
   readonly onMyWay: readonly OnMyWay[];
   /** Only who got one of the day's reminders can answer. */
   readonly canAnswer: boolean;
-  /** When the next one goes out if nobody picks the student up; null: there are no more. */
+  /** When the next one goes out if nobody picks the student up, pauses included; null: there are no more. */
   readonly nextAt: Instant | null;
 }
 
@@ -130,14 +143,23 @@ export interface FamilyDay {
   readonly reminders: readonly Reminder[];
 }
 
+/** Known to be inside: an entry today and no exit. Without an entry the school does not know it. */
+export const isInSchool = (state: StudentState) =>
+  state === 'IN_SCHOOL' || state === 'PENDING_PICKUP';
+
 const hasLeft = (day: FamilyDay, studentId: string) =>
   day.students.some((s) => s.student.id === studentId && s.pickup !== null);
 
 /** What still needs the parent's attention: it stays on Hoy until they see it. */
 export const pendingAttempts = (day: FamilyDay) => day.attempts.filter((a) => !a.seen);
 
-export const pendingReminders = (day: FamilyDay) =>
-  day.reminders.filter((r) => !hasLeft(day, r.studentId) && r.onMyWay.length === 0);
+/** Someone said they are on their way and the pause of that answer is not over. */
+export const isPaused = (answers: readonly OnMyWay[], now: Instant) =>
+  answers.some((a) => a.pausedUntil > now);
+
+/** Nobody is on their way: nobody answered, or the pause ended and the student is still there. */
+export const pendingReminders = (day: FamilyDay, now: Instant) =>
+  day.reminders.filter((r) => !hasLeft(day, r.studentId) && !isPaused(r.onMyWay, now));
 
 export const initials = (name: string) =>
   name

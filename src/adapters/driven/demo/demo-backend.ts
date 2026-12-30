@@ -62,11 +62,14 @@ const INVITATION_TTL = 72 * 60 * MS_PER_MINUTE;
 const MAX_INVITATION_FAILURES = 5;
 const MAX_SIGN_IN_FAILURES = 5;
 const SIGN_IN_LOCK = 15 * MS_PER_MINUTE;
-const CODE_TTL = 12 * 60 * MS_PER_MINUTE;
+/** The demo school's `codeValidity` is `FOUR_HOURS`. */
+const CODE_TTL = 4 * 60 * MS_PER_MINUTE;
 /** `GUARDIAN_PASSWORD_RESET_TTL_MINUTES`. */
 const RESET_TTL = 60 * MS_PER_MINUTE;
 /** The school's `intervalMinutes` between pickup reminders. */
 const REMINDER_EVERY = 30 * MS_PER_MINUTE;
+/** How long "Ya voy en camino" pauses them. */
+const ON_MY_WAY_PAUSE = 30 * MS_PER_MINUTE;
 /** The school's `codesPerStudentPerDay`. */
 const CODES_PER_STUDENT_PER_DAY = 2;
 const CODE_LETTERS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -509,12 +512,16 @@ export function demoBackend(
                     relationship: g.relationship,
                     isMe: g.id === person.id,
                     at,
+                    pausedUntil: at + ON_MY_WAY_PAUSE,
                   },
                 ];
           }),
           canAnswer: true,
-          // The school repeats it every 30 minutes, until a tutor answers.
-          nextAt: Object.keys(r.answers).length > 0 ? null : r.at + REMINDER_EVERY,
+          // The school repeats it every 30 minutes; each answer pauses it.
+          nextAt: Math.max(
+            r.at + REMINDER_EVERY,
+            ...Object.values(r.answers).map((at) => at + ON_MY_WAY_PAUSE),
+          ),
         })),
       };
     },
@@ -541,8 +548,8 @@ export function demoBackend(
       if (day.pickups.some((p) => p.studentId === studentId)) return fail('CLOSED');
       writeDay({
         reminders: day.reminders.map((r) =>
-          // Repeating it keeps the first answer.
-          r.id === id ? { ...r, answers: { [person.id]: clock.now(), ...r.answers } } : r,
+          // Repeating it starts another pause.
+          r.id === id ? { ...r, answers: { ...r.answers, [person.id]: clock.now() } } : r,
         ),
       });
       return ok(null);
@@ -746,6 +753,10 @@ export function demoBackend(
           acknowledgedAt: answered ? answered : null,
         };
       });
+    },
+    async unread() {
+      const state = row(me().id).messages;
+      return MESSAGES.filter((m) => state[m.id] === undefined).length;
     },
     async markRead(id) {
       const person = me();

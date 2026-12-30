@@ -26,6 +26,8 @@ import type {
   RectifyDto,
   RemindersDto,
   ResetLinkDto,
+  SchoolMessageDto,
+  SchoolMessagesDto,
   StudentGuardianDto,
   StudentLinkDto,
   StudentStatusDto,
@@ -122,7 +124,7 @@ export function guardianPortalApi(api: ApiClient) {
         { body: note ? { authorized, note } : { authorized } },
       ),
 
-    // 7. Temporary pickup code (12 hours, one person)
+    // 7. Temporary pickup code (one person; it lasts what the school chose)
     createPickupCode: (studentId: string, request: PickupCodeRequestDto) =>
       api.request<PickupCodeDto>('POST', `${PORTAL}/students/${id(studentId)}/pickup-codes`, {
         body: request,
@@ -152,6 +154,12 @@ export function guardianPortalApi(api: ApiClient) {
       api.request<NotificationsDto>('GET', `${PORTAL}/notifications${query(filters)}`),
     markNotificationRead: (notificationId: string) =>
       api.request<NotificationDto>('PUT', `${PORTAL}/notifications/${id(notificationId)}/read`),
+    /** Newest first; `unread` counts every page. At most 100 per page. */
+    schoolMessages: (pageSize: number) =>
+      api.request<SchoolMessagesDto>('GET', `${PORTAL}/messages${query({ pageSize })}`),
+    /** Repeating it keeps the first time. 404: the school deleted it. */
+    markSchoolMessageRead: (messageId: string) =>
+      api.request<SchoolMessageDto>('POST', `${PORTAL}/messages/${id(messageId)}/read`),
     /** One item per day; the page counts days. */
     historyDays: (studentId: string, range: DayRange) =>
       api.request<PageDto<HistoryDayDto>>(

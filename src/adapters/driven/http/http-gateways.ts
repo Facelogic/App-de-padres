@@ -33,11 +33,15 @@ import {
   toPickupPerson,
   toProfile,
   toReminder,
+  toSchoolMessage,
   toStudentDay,
 } from './guardian-portal-mappers';
 
 /** How long what the entry read serves the day that opens right after it. */
 const ENTRY_READ_MS = 10_000;
+
+/** The most messages the API sends at once: the latest ones. */
+const MESSAGES_SHOWN = 100;
 
 const OUTCOME = { true: 'SENT', false: 'FAILED', null: 'NOT_NEEDED' } as const;
 
@@ -54,6 +58,9 @@ export function httpGateways(client: ApiClient, storage: Storage, now = () => Da
   const reminderNotices = new Set<string>();
   // The guardian and their students as the entry just read them: Hoy opens next and needs both.
   let entryRead: { readonly people: Family; readonly at: number } | null = null;
+
+  // Who reads the server's data: a message read on one screen changes the tab bar's count.
+  const changeListeners = new Set<() => void>();
 
   const push = webPush({
     publicKey: () => api.pushKey(),
@@ -272,7 +279,11 @@ export function httpGateways(client: ApiClient, storage: Storage, now = () => Da
           pickup.studentId,
           pickup.id,
           authorized,
-          authorized ? undefined : 'No reconozco a esta persona',
+          authorized
+            ? undefined
+            : pickup.method === 'ALONE'
+              ? 'No autoricé que saliera sin acompañante'
+              : 'No reconozco a esta persona',
         );
       } catch (e) {
         // The answer was not saved, whichever it was: the school still has a report open.
@@ -303,13 +314,18 @@ export function httpGateways(client: ApiClient, storage: Storage, now = () => Da
       return ok(null);
     },
     subscribe(listener) {
+      changeListeners.add(listener);
+      const stopChanges = () => void changeListeners.delete(listener);
       // A push that arrives with the app open: the service worker tells the page.
-      if (typeof navigator === 'undefined' || !('serviceWorker' in navigator)) return () => {};
+      if (typeof navigator === 'undefined' || !('serviceWorker' in navigator)) return stopChanges;
       const onMessage = (event: MessageEvent<unknown>) => {
         if ((event.data as { type?: unknown } | null)?.type === 'notice') listener();
       };
       navigator.serviceWorker.addEventListener('message', onMessage);
-      return () => navigator.serviceWorker.removeEventListener('message', onMessage);
+      return () => {
+        stopChanges();
+        navigator.serviceWorker.removeEventListener('message', onMessage);
+      };
     },
   };
 
@@ -390,6 +406,7 @@ export function httpGateways(client: ApiClient, storage: Storage, now = () => Da
         if (statusOf(e) === 400) return fail('INVALID');
         if (statusOf(e) === 403) return fail('NOT_ALLOWED');
         if (statusOf(e) === 409) return fail('LIMIT');
+        if (statusOf(e) === 422) return fail('CLOSED_TODAY');
         throw e;
       }
     },
@@ -418,10 +435,18 @@ export function httpGateways(client: ApiClient, storage: Storage, now = () => Da
     },
   };
 
-  // The API has no messages from the school to the families: the screen says so.
   const messages: MessagesGateway = {
-    list: async () => null,
-    markRead: async () => {},
+    async list() {
+      return (await api.schoolMessages(MESSAGES_SHOWN)).items.map(toSchoolMessage);
+    },
+    async unread() {
+      return (await api.schoolMessages(1)).unread;
+    },
+    async markRead(id) {
+      await api.markSchoolMessageRead(id);
+      changeListeners.forEach((listener) => listener());
+    },
+    // No message of the API asks for it.
     acknowledge: async () => {},
   };
   const history: HistoryGateway = {

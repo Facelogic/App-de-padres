@@ -52,27 +52,26 @@ Con `VITE_DEMO_FACE=true` la captura usa un rostro simulado, para recorrerla sin
 | Cuenta y consentimientos | `PUT /me` (retirar el biométrico borra el rostro) |
 | Hoy | `GET /students`, `GET /students/:id/status` (trae la respuesta a "¿lo reconoces?" en `pickup.recognition`), `GET /students/:id/status/detail`, `GET /students/:id/unauthorized-attempts?dateFrom=hoy` (solo tutores), `GET /students/:id/reminders` |
 | Intento no autorizado | `GET /notifications?type=UNAUTHORIZED_ALERT` (si ya se leyó), `PUT /notifications/:id/read` al abrirlo |
-| Recordatorio | El último recordatorio enviado del día; «Ya voy en camino» → `POST /students/:id/reminders/on-my-way` (lo ven el colegio y los demás tutores, y detiene los recordatorios del día) y marca leído su aviso (`PUT /notifications/:id/read`) |
+| Recordatorio | El último recordatorio enviado del día; «Ya voy en camino» → `POST /students/:id/reminders/on-my-way` (lo ven el colegio y los demás tutores, y pausa los recordatorios hasta `pausedUntil`, 30 minutos; después se puede responder otra vez) y marca leído su aviso (`PUT /notifications/:id/read`) |
 | Salida: "No lo reconozco" | `POST /students/:id/pickups/:pickupId/rectify`; con un reporte abierto responde 409 y la app dice que no se guardó |
 | Historial | `GET /students/:id/history/days` (últimos 30 días; por día, la primera entrada y la última salida) |
 | Registrar rostro | `GET /face-parameters`, `PUT /me/enrollment` |
 | Quién recoge | `GET/POST/DELETE /students/:id/guardians`, `GET /students/:id/status` (rostro), `GET /api/document-types` |
-| Código de recojo | `POST /students/:id/pickup-codes`, `GET /students/:id/pickup-codes?status=VALID`, `DELETE /students/:id/pickup-codes/:codeId` («Anular código») |
+| Código de recojo | `school.codeValidity` de `GET /me` (cuánto durará, y si por hoy ya cerró a las 18:00), `POST /students/:id/pickup-codes`, `GET /students/:id/pickup-codes?status=VALID`, `DELETE /students/:id/pickup-codes/:codeId` («Anular código») |
 | Cuenta: mis datos | `PUT /me` (nombre, correo, celular) |
+| Mensajes del colegio | `GET /messages` (los 100 más recientes, y `unread` para la pestaña), `POST /messages/:id/read` al abrirlo. Solo los reciben los tutores. «Importante» y «Enterado» existen solo en la demo |
 | Avisos (Web Push) | `GET /push/public-key`, `POST /push/subscriptions` al activar los avisos y en cada ingreso, `DELETE /push/subscriptions` al salir |
 
 Listo en `guardian-portal-api.ts` pero sin pantalla: `PUT /students/:id/guardians/:gid/enrollment`
 (el tutor registra el rostro de un adulto sin cuenta).
 
 `public/sw.js` abre el aviso push en su pantalla según `data.type`: `EXIT` → `/salida/:pickupId`,
-`UNAUTHORIZED_ALERT` → `/intento/:pickupId`, `REMINDER` → `/recordatorio/:notificationId`; y avisa
-a la app abierta para que recargue Hoy.
+`UNAUTHORIZED_ALERT` → `/intento/:pickupId`, `REMINDER` → `/recordatorio/:notificationId`,
+`SCHOOL_MESSAGE` → `/mensajes/:schoolMessageId`; y avisa a la app abierta para que recargue lo que
+muestra.
 
 ## Lo que falta en el backend
 
-- Mensajes del colegio a las familias: `GET /notifications` son los avisos de la propia app
-  (salidas, intentos, recordatorios), no comunicados. Mensajes funciona en la demo; con el backend
-  dice que llegará pronto.
 - Las entradas del historial dependen de que la estación use `POST /api/arrivals/station`.
 - El recordatorio no dice a qué otros tutores llegó (sí quiénes respondieron).
 - El texto de un código solo se ve en el celular que lo generó (el backend guarda su hash).

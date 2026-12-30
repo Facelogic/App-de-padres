@@ -2,6 +2,7 @@
 import { useCallback, useState, type FormEvent } from 'react';
 import { useNavigate } from 'react-router';
 import type { CodeError } from '@/application/ports';
+import { codesClosed } from '@/domain/family/family';
 import { documentNounOf, isValidFor, lengthHelpOf, lengthRuleOf } from '@/domain/family/people';
 import { normalizeDocument } from '@/domain/security/credentials';
 import { SelectField, TextField } from '../../components/Fields';
@@ -10,17 +11,22 @@ import { DayPlaceholder, ErrorText } from '../../components/Pieces';
 import { useApp, useProfile } from '../../hooks/app-context';
 import { useAction } from '../../hooks/useAction';
 import { useLoad } from '../../hooks/useLoad';
+import { useNow } from '../../hooks/useNow';
 import { useToday } from '../../hooks/useToday';
+import { VALIDITY_RULE } from './code-text';
 
 const CODE_ERROR: Readonly<Record<CodeError, string>> = {
   INVALID: 'Revisa el nombre y el documento.',
   NOT_ALLOWED: 'El colegio no permite generar códigos desde tu cuenta. Llama a la secretaría.',
   LIMIT: 'Ya se generó el máximo de códigos de hoy para este alumno.',
+  CLOSED_TODAY: 'Los códigos de hoy vencieron a las 18:00. Podrás generar uno mañana.',
 };
 
 export function CodeScreen() {
   const { app } = useApp();
   const profile = useProfile();
+  const now = useNow();
+  const { codeValidity } = profile.school;
   const navigate = useNavigate();
   const { day, failed, reload } = useToday();
   const { people, codes } = app.ports;
@@ -58,18 +64,30 @@ export function CodeScreen() {
   return (
     <Screen title="Código de recojo" subtitle="Para que otra persona recoja" tab="/codigo">
       <p>
-        Vale una sola vez, durante 12 horas. La persona no se registra: el personal de la puerta
-        revisa su documento.
+        {codeValidity
+          ? VALIDITY_RULE[codeValidity]
+          : 'Vale una sola vez y por tiempo limitado: al generarlo verás hasta qué hora.'}{' '}
+        La persona no se registra: el personal de la puerta revisa su documento.
       </p>
       {!day || !types.data ? (
         <DayPlaceholder
           failed={failed || types.failed}
           retry={() => void Promise.all([reload(), types.reload()])}
         />
+      ) : day.students.length === 0 ? (
+        <section className="card">
+          <h2>Aún no tienes alumnos vinculados</h2>
+          <p className="small">Pide al colegio que te vincule a tus hijos.</p>
+        </section>
       ) : waiting.length === 0 ? (
         <section className="card">
           <h2>{profile.children.length > 1 ? 'Todos ya salieron hoy' : 'Ya salió hoy'}</h2>
           <p className="small">Mañana podrás generar un código nuevo.</p>
+        </section>
+      ) : codesClosed(codeValidity, now) ? (
+        <section className="card">
+          <h2>Por hoy ya no se generan códigos</h2>
+          <p className="small">{CODE_ERROR.CLOSED_TODAY}</p>
         </section>
       ) : (
         <form className="form" onSubmit={submit} noValidate>

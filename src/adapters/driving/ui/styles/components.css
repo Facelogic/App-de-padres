@@ -340,6 +340,15 @@
 .banner .row svg {
   flex-shrink: 0;
 }
+/* A badge that is a link: 44px for the finger, without changing how it looks. */
+.tap {
+  position: relative;
+}
+.tap::after {
+  content: '';
+  position: absolute;
+  inset: -11px 0;
+}
 .banner:active {
   opacity: 0.75;
 }
@@ -669,6 +678,14 @@ select:focus {
   display: flex;
   flex-direction: column;
   gap: 12px;
+}
+/* The school's text keeps its line breaks; a long link does not widen the screen. */
+.message-text {
+  white-space: pre-line;
+}
+.message,
+.excerpt {
+  overflow-wrap: anywhere;
 }
 .message > .badge {
   align-self: flex-start;

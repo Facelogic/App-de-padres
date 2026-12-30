@@ -1,6 +1,5 @@
 import { useCallback, type ReactNode } from 'react';
 import { Link, NavLink } from 'react-router';
-import { unreadCount } from '@/domain/family/people';
 import { useApp } from '../hooks/app-context';
 import { useLoad } from '../hooks/useLoad';
 import { useOnline } from '../hooks/useOnline';
@@ -25,8 +24,8 @@ export type Tab = (typeof TABS)[number]['to'];
 /** Messages of the school not opened yet; 0 while they load or when there are none. */
 function useUnread() {
   const { messages } = useApp().app.ports;
-  const { data } = useLoad(useCallback(() => messages.list(), [messages]));
-  return data ? unreadCount(data) : 0;
+  const { data } = useLoad(useCallback(() => messages.unread(), [messages]));
+  return data ?? 0;
 }
 
 function TabBar({ active }: { readonly active: Tab }) {

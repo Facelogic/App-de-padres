@@ -111,8 +111,11 @@ export interface CodeRecipient {
   readonly document: string;
 }
 
-/** 400: malformed. 403: the school does not allow it. 409: the day's limit for the student. */
-export type CodeError = 'INVALID' | 'NOT_ALLOWED' | 'LIMIT';
+/**
+ * 400: malformed. 403: the school does not allow it. 409: the day's limit for the student.
+ * 422: the school's codes last until 18:00 and it is past that.
+ */
+export type CodeError = 'INVALID' | 'NOT_ALLOWED' | 'LIMIT' | 'CLOSED_TODAY';
 /** 403: made by someone else and this guardian is not a tutor. 409: used, expired or revoked. */
 export type RevokeError = 'NOT_ALLOWED' | 'GONE';
 
@@ -127,14 +130,14 @@ export interface CodesGateway {
   revoke(code: PickupCode): Promise<Result<null, RevokeError>>;
 }
 
-/**
- * The school's messages to the families. Null: the backend does not offer them yet (its
- * `/notifications` are the app's own notices: exits, attempts and reminders).
- */
+/** The school's messages to the families; only the students' tutors receive them. */
 export interface MessagesGateway {
-  list(): Promise<readonly SchoolMessage[] | null>;
+  /** Newest first. */
+  list(): Promise<readonly SchoolMessage[]>;
+  /** How many are not read, for the tab bar. */
+  unread(): Promise<number>;
   markRead(id: string): Promise<void>;
-  /** "Enterado" */
+  /** "Enterado" (only the demo: no message of the backend asks for it). */
   acknowledge(id: string): Promise<void>;
 }
 
@@ -157,7 +160,7 @@ export interface FamilyGateway {
   /** "Todo bien" (true) or "No reconozco a esta persona" (false: the school gets an alert). */
   rectify(pickup: Pickup, authorized: boolean): Promise<Result<null, RectifyError>>;
   markAttemptSeen(id: string): Promise<void>;
-  /** "Ya voy en camino": the school and the other tutors see it. It cannot be undone. */
+  /** "Ya voy en camino": the school and the other tutors see it. It can be repeated, not undone. */
   answerReminder(reminder: Reminder): Promise<Result<null, AnswerReminderError>>;
   /** Something changed (a notice arrived). Returns how to stop listening. */
   subscribe(listener: () => void): () => void;

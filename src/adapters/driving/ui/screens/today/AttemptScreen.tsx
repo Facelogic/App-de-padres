@@ -1,5 +1,6 @@
 import { useEffect } from 'react';
 import { Link, useParams } from 'react-router';
+import { isInSchool } from '@/domain/family/family';
 import { dateOf, timeOf } from '@/domain/time/time';
 import { WarningIcon } from '../../components/Icons';
 import { Screen } from '../../components/Layout';
@@ -7,6 +8,7 @@ import { CallLink } from '../../components/Pieces';
 import { useApp, useProfile } from '../../hooks/app-context';
 import { useToday } from '../../hooks/useToday';
 import { NotFound } from './NotFound';
+import { exitText } from './pickup-text';
 
 /** Someone not allowed tried to pick up the student. Opening it marks it as seen. */
 export function AttemptScreen() {
@@ -27,7 +29,7 @@ export function AttemptScreen() {
       <NotFound title="Aviso del colegio" day={day} failed={failed} reload={() => void reload()} />
     );
   }
-  const { student, pickup } = found;
+  const { student, pickup, state } = found;
 
   return (
     <Screen
@@ -46,8 +48,10 @@ export function AttemptScreen() {
         </p>
         <p>
           {pickup
-            ? `${student.firstName} salió a las ${timeOf(pickup.at)} con ${pickup.by}.`
-            : `${student.firstName} sigue en el colegio con el personal. No salió con esa persona.`}
+            ? `${student.firstName} ${exitText(pickup)}.`
+            : isInSchool(state)
+              ? `${student.firstName} sigue en el colegio con el personal. No salió con esa persona.`
+              : `${student.firstName} no salió con esa persona.`}
         </p>
       </section>
       <section className="card">

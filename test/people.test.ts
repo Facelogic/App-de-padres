@@ -7,7 +7,11 @@ import {
   mergePeople,
   type PickupPerson,
 } from '@/domain/family/people';
-import { failureText, OFFLINE, SERVER_FAILED } from '@/adapters/driving/ui/screens/onboarding/entry-errors';
+import {
+  failureText,
+  OFFLINE,
+  SERVER_FAILED,
+} from '@/adapters/driving/ui/screens/onboarding/entry-errors';
 import { ApiError, OfflineError } from '@/application/shared/errors';
 
 const person = (id: string, change: Partial<PickupPerson> = {}): PickupPerson => ({
@@ -39,6 +43,16 @@ describe('people', () => {
     expect(merged.map((p) => p.id)).toEqual(['Yo', 'Ana', 'Beto', 'Zoe']);
     expect(merged.at(-1)).toMatchObject({ studentIds: ['a', 'b'], hasFace: true });
   });
+  it('keeps a person apart when their permission ended for only one student', () => {
+    const merged = mergePeople([
+      [person('Zoe', { validUntil: '2026-12-01', expired: true })],
+      [person('Zoe', { studentIds: ['b'] })],
+    ]);
+    expect(merged.map((p) => [p.studentIds, p.expired])).toEqual([
+      [['a'], true],
+      [['b'], false],
+    ]);
+  });
   it('checks the document by the length of its type', () => {
     const dni = { id: 'dni', name: 'DNI', minLength: 8, maxLength: 8 };
     const passport = { id: 'p', name: 'Pasaporte', minLength: 6, maxLength: 12 };
@@ -47,7 +61,9 @@ describe('people', () => {
     expect(isValidFor(passport, 'AB1234')).toBe(true);
     expect(isValidFor(passport, 'AB123')).toBe(false);
     expect(isValidFor(passport, 'AB1234567890X')).toBe(false);
-    expect(isValidFor({ id: 'x', name: 'Otro', minLength: null, maxLength: null }, 'AB12345')).toBe(true);
+    expect(isValidFor({ id: 'x', name: 'Otro', minLength: null, maxLength: null }, 'AB12345')).toBe(
+      true,
+    );
     expect(lengthRuleOf(dni)).toBe('8 caracteres');
     expect(lengthRuleOf(passport)).toBe('de 6 a 12 caracteres');
     expect(isValidFor(undefined, '41234567')).toBe(false);

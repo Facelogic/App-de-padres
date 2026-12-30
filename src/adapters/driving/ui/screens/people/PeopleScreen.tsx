@@ -1,6 +1,6 @@
 /** Quién puede recoger: tutors, authorized adults and the codes made today (wireframe p. 9). */
 import { listOf, type Child } from '@/domain/family/family';
-import { mergePeople, type PickupPerson } from '@/domain/family/people';
+import { mergePeople, rowKeyOf, type PickupPerson } from '@/domain/family/people';
 import { fromIsoDate } from '@/domain/time/time';
 import { useCallback, useRef, useState } from 'react';
 import { Link } from 'react-router';
@@ -105,7 +105,7 @@ export function PeopleScreen() {
   const tutors = data?.people.filter((p) => p.type === 'TUTOR') ?? [];
   const adults = data?.people.filter((p) => p.type === 'AUTHORIZED') ?? [];
   const row = (p: PickupPerson) => (
-    <PersonRow key={p.id} person={p} students={managed} onRemove={askRemove} />
+    <PersonRow key={rowKeyOf(p)} person={p} students={managed} onRemove={askRemove} />
   );
 
   return (

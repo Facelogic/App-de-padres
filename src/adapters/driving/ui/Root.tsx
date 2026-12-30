@@ -31,7 +31,9 @@ function Current() {
     return (
       <div className="screen white center">
         <h1>No pudimos conectarnos</h1>
-        <p className="lead">Revisa tu internet y vuelve a intentarlo.</p>
+        <p className="lead">
+          Revisa tu internet. Si está bien, vuelve a intentarlo en unos minutos.
+        </p>
         <button className="button primary" onClick={() => void app.refresh()}>
           Reintentar
         </button>

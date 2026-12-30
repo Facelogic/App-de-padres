@@ -76,20 +76,22 @@ const showNotice = ({ title, body, url, tag }) =>
   });
 
 /**
- * The screen of a notice of the server (its `data.type`): the exit, the attempt or the reminder
- * (whose id in the app is the notice's). Anything else opens Hoy.
+ * The screen of a notice of the server (its `data.type`): the exit, the attempt, the reminder
+ * (whose id in the app is the notice's) or the school's message. Anything else opens Hoy.
  */
 const screenOf = (data, url) => {
   const id = (value) => (typeof value === 'string' && value ? encodeURIComponent(value) : null);
   const pickup = id(data?.pickupId);
   const notice = id(data?.notificationId);
+  const message = id(data?.schoolMessageId);
   if (data?.type === 'EXIT' && pickup) return `/salida/${pickup}`;
   if (data?.type === 'UNAUTHORIZED_ALERT' && pickup) return `/intento/${pickup}`;
   if (data?.type === 'REMINDER' && notice) return `/recordatorio/${notice}`;
+  if (data?.type === 'SCHOOL_MESSAGE' && message) return `/mensajes/${message}`;
   return data?.type ? '/' : url;
 };
 
-/** An open app reloads its day when a notice arrives. */
+/** An open app reloads what it shows when a notice arrives. */
 const tellPages = () =>
   self.clients
     .matchAll({ type: 'window', includeUncontrolled: true })

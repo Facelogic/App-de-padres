@@ -39,7 +39,13 @@ export interface MeDto {
   readonly documentTypeId: string;
   readonly documentType: string;
   readonly document: string;
-  readonly school: { readonly id: string; readonly name: string; readonly phone?: string | null };
+  readonly school: {
+    readonly id: string;
+    readonly name: string;
+    readonly phone?: string | null;
+    /** UNTIL_18H or FOUR_HOURS. */
+    readonly codeValidity?: string;
+  };
   readonly receivesPhotos: boolean;
   readonly imageUseAuthorized: boolean;
   readonly biometricConsent: boolean;
@@ -308,9 +314,11 @@ export interface AttemptItemDto {
 export interface OnMyWayDto {
   readonly guardianId: string;
   readonly name: string;
-  readonly relationship: string;
+  readonly relationship: string | null;
   readonly byMe: boolean;
   readonly respondedAt: string;
+  /** 30 minutes after `respondedAt`. */
+  readonly pausedUntil: string;
 }
 
 /** `GET /students/:id/reminders?date=`: one item per reminder of the day, received or not. */
@@ -323,7 +331,7 @@ export interface RemindersDto {
   };
   readonly exitTime: string | null;
   readonly firstReminderTime: string | null;
-  /** Everyone who answered that day. */
+  /** Everyone who answered that day, each with their last answer. */
   readonly onMyWay: readonly OnMyWayDto[];
   readonly items: readonly {
     readonly attemptNumber: number;
@@ -350,6 +358,23 @@ export interface NotificationDto {
   readonly sentAt: string;
   readonly read: boolean;
 }
+
+/** An item of `GET /messages`: what the school writes to the tutors. */
+export interface SchoolMessageDto {
+  readonly id: string;
+  readonly title: string;
+  /** Plain text, with its line breaks. */
+  readonly body: string;
+  /** Null: the account of who sent it no longer exists. */
+  readonly sentBy: string | null;
+  /** "Todo el colegio" or the classroom's name. */
+  readonly audience: string;
+  readonly sentAt: string;
+  /** Only this guardian's. */
+  readonly readAt: string | null;
+}
+
+export type SchoolMessagesDto = PageDto<SchoolMessageDto> & { readonly unread: number };
 
 export type NotificationsDto = PageDto<NotificationDto> & { readonly unread: number };
 

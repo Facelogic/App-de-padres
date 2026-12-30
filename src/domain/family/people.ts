@@ -23,13 +23,18 @@ export interface PickupPerson {
   readonly studentIds: readonly string[];
 }
 
-/** The same person appears once per student: they become one, tutors first, then by name. */
+/**
+ * The same person appears once per student: they become one, tutors first, then by name. Only
+ * with the same conditions for each: someone whose permission ended for one child and not for
+ * the other stays apart, or the list would say the same of both.
+ */
 export function mergePeople(lists: readonly (readonly PickupPerson[])[]): PickupPerson[] {
   const byId = new Map<string, PickupPerson>();
   for (const person of lists.flat()) {
-    const seen = byId.get(person.id);
+    const key = rowKeyOf(person);
+    const seen = byId.get(key);
     byId.set(
-      person.id,
+      key,
       seen
         ? {
             ...seen,
@@ -42,6 +47,10 @@ export function mergePeople(lists: readonly (readonly PickupPerson[])[]): Pickup
   const rank = (p: PickupPerson) => (p.isMe ? 0 : p.type === 'TUTOR' ? 1 : 2);
   return [...byId.values()].sort((a, b) => rank(a) - rank(b) || a.name.localeCompare(b.name, 'es'));
 }
+
+/** One row of the list: the person and the conditions of their permission. */
+export const rowKeyOf = (p: PickupPerson) =>
+  [p.id, p.type, p.validUntil ?? '', String(p.expired)].join(' ');
 
 export interface DocumentType {
   readonly id: string;
@@ -86,7 +95,7 @@ export function isValidFor(type: DocumentType | undefined, document: string): bo
   return document.length >= min && document.length <= type.maxLength;
 }
 
-/** A code for one person, valid for 12 hours. The server keeps only its hash. */
+/** A code for one person, valid until `expiresAt` (the school chooses how long). The server keeps only its hash. */
 export interface PickupCode {
   readonly id: string;
   readonly studentId: string;
@@ -108,7 +117,8 @@ export const activeCodes = <T extends PickupCode>(codes: readonly T[], now: Inst
 
 export interface SchoolMessage {
   readonly id: string;
-  readonly from: string;
+  /** Who sent it; null: that account no longer exists. */
+  readonly from: string | null;
   /** "Todo el colegio", "3.° B". */
   readonly audience: string;
   readonly at: Instant;

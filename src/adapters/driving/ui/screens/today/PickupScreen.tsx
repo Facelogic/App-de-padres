@@ -8,16 +8,14 @@ import { useApp, useProfile } from '../../hooks/app-context';
 import { useAction } from '../../hooks/useAction';
 import { useToday } from '../../hooks/useToday';
 import { NotFound } from './NotFound';
-import { METHOD_LONG, collector } from './pickup-text';
+import { METHOD_LONG, capital, collector, leftAlone, photoLabel } from './pickup-text';
 
 const REFUSED: Readonly<Record<RectifyError, string>> = {
   ALREADY_REPORTED:
     'No se guardó tu respuesta: otro tutor ya reportó esta salida y el colegio la está revisando. Si tienes algo que decirle, llama al colegio.',
   NOT_ALLOWED:
-    'No se guardó tu respuesta: el colegio no la recibe desde la app. Si no reconoces a esta persona, llama al colegio ahora.',
+    'No se guardó tu respuesta: el colegio no la recibe desde la app. Si no autorizaste esta salida, llama al colegio ahora.',
 };
-
-const capital = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 
 export function PickupScreen() {
   const { id = '' } = useParams();
@@ -33,6 +31,7 @@ export function PickupScreen() {
     return <NotFound title="Salida" day={day} failed={failed} reload={() => void reload()} />;
   }
   const { student } = found;
+  const alone = leftAlone(pickup);
   const reported = pickup.answer === 'NOT_RECOGNIZED';
 
   const confirm = () =>
@@ -59,11 +58,7 @@ export function PickupScreen() {
       back="/"
       tab="/"
     >
-      <PickupPhoto
-        large
-        url={pickup.photoUrl}
-        label={`Foto del momento: ${pickup.by} con ${student.firstName}`}
-      />
+      <PickupPhoto large url={pickup.photoUrl} label={photoLabel(pickup, student.firstName)} />
       {pickup.photoUrl && pickup.place && (
         <p className="small">
           Cámara de {pickup.place} · {dateOf(pickup.at)} {timeOf(pickup.at)}
@@ -80,12 +75,14 @@ export function PickupScreen() {
               </strong>
             </dd>
           </div>
-          <div>
-            <dt>Recogido por</dt>
-            <dd>
-              <strong>{collector(pickup)}</strong>
-            </dd>
-          </div>
+          {!alone && (
+            <div>
+              <dt>Recogido por</dt>
+              <dd>
+                <strong>{collector(pickup)}</strong>
+              </dd>
+            </div>
+          )}
           {pickup.method && (
             <div>
               <dt>Validación</dt>
@@ -124,7 +121,7 @@ export function PickupScreen() {
                 disabled={busy}
                 onClick={() => void report()}
               >
-                No reconozco a esta persona
+                {alone ? 'No autoricé esta salida' : 'No reconozco a esta persona'}
               </button>
             )}
           </div>
@@ -132,13 +129,17 @@ export function PickupScreen() {
       )}
       {pickup.canAnswer && !pickup.canReport && !reported && !refused && (
         <>
-          <p className="small">¿No reconoces a esta persona? Llama al colegio ahora.</p>
+          <p className="small">
+            {alone ? '¿No autorizaste esta salida?' : '¿No reconoces a esta persona?'} Llama al
+            colegio ahora.
+          </p>
           <CallLink school={profile.school} className="button danger-outline" />
         </>
       )}
       {pickup.canReport && !reported && (
         <p className="small">
-          Si tocas «No reconozco», el colegio recibe una alerta urgente con la foto de la salida.
+          Si tocas «{alone ? 'No autoricé' : 'No reconozco'}», el colegio recibe una alerta urgente
+          {pickup.photoUrl ? ' con la foto de la salida' : ''}.
         </p>
       )}
     </Screen>
